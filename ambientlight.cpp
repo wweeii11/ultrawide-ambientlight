@@ -1,4 +1,4 @@
-﻿// ambientlight.cpp : Defines the entry point for the application.
+// ambientlight.cpp : Defines the entry point for the application.
 //
 
 #include "ambientlight.h"
@@ -47,7 +47,8 @@ AmbientLight::AmbientLight()
     m_showConfigWindow(false),
     m_clearConfigWindow(false),
     m_resetUiPosition(false),
-    m_ready(false)
+    m_ready(false),
+    m_currentEffectType(static_cast<EffectType>(-1))
 {
     m_dirtyRects[0] = { 0, 0, 0, 0 };
     m_dirtyRects[1] = { 0, 0, 0, 0 };
@@ -97,19 +98,11 @@ void AmbientLight::UpdateSettings()
 
     if (m_hwnd)
     {
-        //m_blurPre.Initialize(m_device,
-        //    m_deferred,
-        //    m_gameWidth,
-        //    m_gameHeight,
-        //    m_settings.blurSamples);
-
-        UINT mipWidth = max(1u, m_gameWidth >> m_settings.mipmapLevels);
-        UINT mipHeight = max(1u, m_gameHeight >> m_settings.mipmapLevels);
-        m_blurDownscale.Initialize(m_device,
-            m_deferred,
-            mipWidth,
-            mipHeight,
-            m_settings.blurSamples);
+        EnsureEffect();
+        if (m_activeEffect)
+        {
+            m_activeEffect->UpdateSettings(m_settings);
+        }
 
         float windowAspect = (float)m_windowWidth / (float)m_windowHeight;
         m_vignette.Initialize(m_device,
@@ -135,6 +128,34 @@ void AmbientLight::UpdateSettings()
             colorSpace);
 
         InitUI(m_hwnd, m_device.Get(), m_deferred.Get(), m_settings);
+    }
+}
+
+void AmbientLight::EnsureEffect()
+{
+    if (!m_activeEffect || m_currentEffectType != m_settings.effectType)
+    {
+        m_currentEffectType = m_settings.effectType;
+        m_activeEffect = CreateEffect(m_currentEffectType);
+        if (m_activeEffect && m_device)
+        {
+            auto df = GetDesktopFormat();
+            m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight, df.format, df.colorSpace);
+        }
+    }
+}
+
+std::unique_ptr<IAmbientEffect> AmbientLight::CreateEffect(EffectType type)
+{
+    switch (type)
+    {
+    case EffectType::ContactBlur:
+        return std::make_unique<ContactBlurEffect>();
+    case EffectType::VirtualLed:
+        return std::make_unique<VirtualLedEffect>();
+    case EffectType::Blur:
+    default:
+        return std::make_unique<BlurEffect>();
     }
 }
 
@@ -300,10 +321,9 @@ HRESULT AmbientLight::Initialize(HWND hwnd)
     m_copy.Initialize(m_device, m_deferred.Get());
 
     m_gameTexture.Clear();
-    m_downsampledTexture.Clear();
     m_temporalTextures[0].Clear();
     m_temporalTextures[1].Clear();
-    m_processedBlurTexture.Clear();
+    m_processedEffectTexture.Clear();
     m_effectCanvasTexture.Clear();
 
     UpdateSettings();
@@ -317,26 +337,25 @@ HRESULT AmbientLight::CreateOffscreen(DXGI_FORMAT format)
     // Create with full mip chain (0) and enable mip generation support
     m_gameTexture.RecreateTexture(m_device.Get(), format, m_gameWidth, m_gameHeight, 0, true);
 
-    // m_downsampledTexture now matches the selected mip level size
-    UINT mipWidth = max(1u, m_gameWidth >> m_settings.mipmapLevels);
-    UINT mipHeight = max(1u, m_gameHeight >> m_settings.mipmapLevels);
-    m_downsampledTexture.RecreateTexture(m_device.Get(), format,
-        mipWidth,
-        mipHeight);
-
-    m_temporalTextures[0].RecreateTexture(m_device.Get(), format, mipWidth, mipHeight);
-    m_temporalTextures[1].RecreateTexture(m_device.Get(), format, mipWidth, mipHeight);
+    m_temporalTextures[0].Clear();
+    m_temporalTextures[1].Clear();
     m_temporalReady = false;
     m_lastTemporalTime = 0;
     m_temporalIndex = 0;
 
-    m_processedBlurTexture.RecreateTexture(m_device.Get(), format,
+    m_processedEffectTexture.RecreateTexture(m_device.Get(), format,
         m_gameWidth,
         m_gameHeight);
 
     m_effectCanvasTexture.RecreateTexture(m_device.Get(), format,
         m_windowWidth,
         m_windowHeight);
+
+    if (m_activeEffect)
+    {
+        auto df = GetDesktopFormat();
+        m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight, format, df.colorSpace);
+    }
 
     return hr;
 }
@@ -441,19 +460,33 @@ bool AmbientLight::RenderEffects()
 
     m_deferred->CopySubresourceRegion(m_gameTexture.GetTexture(), 0, 0, 0, 0, desktopTexture.Get(), 0, &game_box);
 
-    // m_blurPre.Render(m_deferred.Get(), m_gameTexture, m_settings.blurPasses);
+    AmbientRenderContext renderCtx = {
+        m_deferred.Get(),
+        m_gameTexture,
+        m_blackBars,
+        m_gameWidth,
+        m_gameHeight,
+        m_windowWidth,
+        m_windowHeight
+    };
 
-    // Generate mipmaps for the captured game area
-    m_deferred->GenerateMips(m_gameTexture.GetSRV());
+    TextureView rawEffectOutput;
+    if (m_activeEffect)
+    {
+        m_activeEffect->Render(renderCtx, rawEffectOutput);
+    }
 
-    // Extract the specific mip level to the secondary buffer for the final blur/stretch
-    m_deferred->CopySubresourceRegion(m_downsampledTexture.GetTexture(), 0, 0, 0, 0, m_gameTexture.GetTexture(), m_settings.mipmapLevels, NULL);
+    if (!rawEffectOutput.GetTexture())
+        return false;
 
-    m_blurDownscale.Render(m_deferred.Get(), m_downsampledTexture, m_settings.blurPasses);
-
-    TextureView* effectSource = &m_downsampledTexture;
+    TextureView* effectSource = &rawEffectOutput;
     if (m_settings.transitionTimeMs > 0)
     {
+        D3D11_TEXTURE2D_DESC outDesc = {};
+        rawEffectOutput.GetTexture()->GetDesc(&outDesc);
+        m_temporalTextures[0].RecreateTexture(m_device.Get(), outDesc.Format, outDesc.Width, outDesc.Height);
+        m_temporalTextures[1].RecreateTexture(m_device.Get(), outDesc.Format, outDesc.Width, outDesc.Height);
+
         INT64 now = 0;
         QueryPerformanceCounter((LARGE_INTEGER*)&now);
 
@@ -466,7 +499,7 @@ bool AmbientLight::RenderEffects()
 
         const UINT nextIndex = m_temporalReady ? 1 - m_temporalIndex : 0;
         TextureView previous = m_temporalReady ? m_temporalTextures[m_temporalIndex] : TextureView();
-        m_copy.Render(m_deferred.Get(), m_temporalTextures[nextIndex], m_downsampledTexture,
+        m_copy.Render(m_deferred.Get(), m_temporalTextures[nextIndex], rawEffectOutput,
             Copy::FlipNone, blend, previous);
         m_temporalIndex = nextIndex;
         effectSource = &m_temporalTextures[m_temporalIndex];
@@ -480,56 +513,62 @@ bool AmbientLight::RenderEffects()
         m_temporalIndex = 0;
     }
 
-    UINT mipWidth = max(1u, m_gameWidth >> m_settings.mipmapLevels);
-    UINT mipHeight = max(1u, m_gameHeight >> m_settings.mipmapLevels);
-    if (mipWidth > m_effectZoom * 2 && mipHeight > m_effectZoom * 2)
+    if (m_activeEffect && m_activeEffect->RequiresBarProjection())
     {
-        m_copy.Render(m_deferred.Get(), m_processedBlurTexture, 0, 0, m_gameWidth, m_gameHeight,
-            *effectSource, m_effectZoom, m_effectZoom, mipWidth - m_effectZoom * 2, mipHeight - m_effectZoom * 2);
+        D3D11_TEXTURE2D_DESC srcDesc = {};
+        effectSource->GetTexture()->GetDesc(&srcDesc);
+        UINT effWidth = srcDesc.Width;
+        UINT effHeight = srcDesc.Height;
+
+        if (effWidth > m_effectZoom * 2 && effHeight > m_effectZoom * 2)
+        {
+            m_copy.Render(m_deferred.Get(), m_processedEffectTexture, 0, 0, m_gameWidth, m_gameHeight,
+                *effectSource, m_effectZoom, m_effectZoom, effWidth - m_effectZoom * 2, effHeight - m_effectZoom * 2);
+        }
+        else
+        {
+            m_copy.Render(m_deferred.Get(), m_processedEffectTexture, *effectSource);
+        }
+
+        ID3D11RenderTargetView* rtv = m_effectCanvasTexture.GetRTV();
+        float color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        m_deferred->ClearRenderTargetView(rtv, color);
+
+        for (int i = 0; i < 2; i++)
+        {
+            BlackBar srcBar = m_blackBars[i];
+            srcBar.parentWidth = m_gameWidth;
+            srcBar.parentHeight = m_gameHeight;
+
+            switch (srcBar.position)
+            {
+            case BlackBarPosition::Top:
+            case BlackBarPosition::Bottom:
+                srcBar.height = (UINT)((float)srcBar.height / m_settings.stretchFactor);
+                break;
+            case BlackBarPosition::Left:
+            case BlackBarPosition::Right:
+                srcBar.width = (UINT)((float)srcBar.width / m_settings.stretchFactor);
+                break;
+            }
+
+            D3D11_BOX src = srcBar.toBox();
+            D3D11_BOX dst = m_blackBars[i].toBox();
+
+            Copy::Flip flip = Copy::FlipNone;
+            if (m_settings.mirrored)
+            {
+                flip = (m_gameWidth == m_windowWidth) ? Copy::FlipVertical : Copy::FlipHorizontal;
+            }
+
+            m_copy.Render(m_deferred.Get(), m_effectCanvasTexture, dst.left, dst.top, RECT_WIDTH(dst), RECT_HEIGHT(dst),
+                m_processedEffectTexture, src.left, src.top, RECT_WIDTH(src), RECT_HEIGHT(src), flip);
+        }
     }
     else
     {
-        m_copy.Render(m_deferred.Get(), m_processedBlurTexture, *effectSource);
-    }
-
-    ID3D11RenderTargetView* rtv = m_effectCanvasTexture.GetRTV();
-    float color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    m_deferred->ClearRenderTargetView(rtv, color);
-
-    D3D11_TEXTURE2D_DESC desc2 = {};
-    m_processedBlurTexture.GetTexture()->GetDesc(&desc2);
-
-
-    for (int i = 0; i < 2; i++)
-    {
-        BlackBar srcBar = m_blackBars[i];
-        srcBar.parentWidth = m_gameWidth;
-        srcBar.parentHeight = m_gameHeight;
-
-
-        switch (srcBar.position)
-        {
-        case BlackBarPosition::Top:
-        case BlackBarPosition::Bottom:
-            srcBar.height = (UINT)((float)srcBar.height / m_settings.stretchFactor);
-            break;
-        case BlackBarPosition::Left:
-        case BlackBarPosition::Right:
-            srcBar.width = (UINT)((float)srcBar.width / m_settings.stretchFactor);
-            break;
-        }
-
-        D3D11_BOX src = srcBar.toBox();
-        D3D11_BOX dst = m_blackBars[i].toBox();
-
-        Copy::Flip flip = Copy::FlipNone;
-        if (m_settings.mirrored)
-        {
-            flip = (m_gameWidth == m_windowWidth) ? Copy::FlipVertical : Copy::FlipHorizontal;
-        }
-
-        m_copy.Render(m_deferred.Get(), m_effectCanvasTexture, dst.left, dst.top, RECT_WIDTH(dst), RECT_HEIGHT(dst),
-            m_processedBlurTexture, src.left, src.top, RECT_WIDTH(src), RECT_HEIGHT(src), flip);
+        // Direct-to-canvas: effectSource has the black bars rendered directly at window resolution
+        m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), effectSource->GetTexture());
     }
 
     m_effectRendered = true;

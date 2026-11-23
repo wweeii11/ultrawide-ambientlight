@@ -1,10 +1,14 @@
-﻿#pragma once
+#pragma once
 
 #include "common.h"
 #include "capture.h"
 #include "dcomp.h"
 #include "shaders/copy.h"
 #include "shaders/blur.h"
+#include "shaders/ambient_effect.h"
+#include "shaders/blur_effect.h"
+#include "shaders/contact_blur_effect.h"
+#include "shaders/led_effect.h"
 #include "shaders/fullscreenquad.h"
 #include "shaders/vignette.h"
 #include "shaders/detect.h"
@@ -34,6 +38,9 @@ private:
     void UpdateSettings();
     void ValidateSettings();
 
+    void EnsureEffect();
+    std::unique_ptr<IAmbientEffect> CreateEffect(EffectType type);
+
     DesktopFormat GetDesktopFormat();
 
     HWND m_hwnd;
@@ -48,8 +55,8 @@ private:
     ComPtr<IDCompositionVisual> m_dcompVisual;
 
     DesktopCapture m_capture;
-    Blur m_blurDownscale;
-    Blur m_blurPre;
+    std::unique_ptr<IAmbientEffect> m_activeEffect;
+    EffectType m_currentEffectType;
     Copy m_copy;
     Vignette m_vignette;
     Detection m_detection;
@@ -83,9 +90,8 @@ private:
     PerfTimer m_capturePerfTimer = { "capture" };
 
     TextureView m_gameTexture;
-    TextureView m_downsampledTexture;
     TextureView m_temporalTextures[2];
-    TextureView m_processedBlurTexture;
+    TextureView m_processedEffectTexture;
     TextureView m_effectCanvasTexture;
 
     bool m_temporalReady = false;

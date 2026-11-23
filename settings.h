@@ -37,6 +37,25 @@
 #define DEFAULT_HDR_SUPPORT          true
 #define DEFAULT_AUTO_DETECTION_ZOOM  false
 
+#define DEFAULT_CONTACT_BLUR_FALLOFF     1.5f
+#define DEFAULT_CONTACT_BLUR_CLEAR_ZONE  0.25f
+#define DEFAULT_CONTACT_BLUR_MAX_BLUR    1.0f
+
+#define DEFAULT_LED_ZONE_COUNT           10
+#define DEFAULT_LED_SPREAD               1.65f
+#define DEFAULT_LED_FALLOFF              1.40f
+#define DEFAULT_LED_SATURATION           1.35f
+#define DEFAULT_LED_SAMPLE_DEPTH         0.12f
+
+enum class EffectType : int
+{
+    Blur = 0,
+    ContactBlur = 1,
+    VirtualLed = 2,
+};
+
+#define DEFAULT_EFFECT_TYPE         EffectType::Blur
+
 struct ResolutionSettings
 {
     std::string name = "";
@@ -65,6 +84,16 @@ struct AppSettings
 {
     bool loaded = false;
     int display = DEFAULT_DISPLAY;
+    EffectType effectType = DEFAULT_EFFECT_TYPE;
+    float contactBlurFalloff = DEFAULT_CONTACT_BLUR_FALLOFF;
+    float contactBlurClearZone = DEFAULT_CONTACT_BLUR_CLEAR_ZONE;
+    float contactBlurMaxBlur = DEFAULT_CONTACT_BLUR_MAX_BLUR;
+
+    UINT ledZoneCount = DEFAULT_LED_ZONE_COUNT;
+    float ledSpread = DEFAULT_LED_SPREAD;
+    float ledFalloff = DEFAULT_LED_FALLOFF;
+    float ledSaturation = DEFAULT_LED_SATURATION;
+    float ledSampleDepth = DEFAULT_LED_SAMPLE_DEPTH;
     UINT gameWidth = 0;
     UINT gameHeight = 0;
     UINT mipmapLevels = DEFAULT_MIPMAP_LEVELS;

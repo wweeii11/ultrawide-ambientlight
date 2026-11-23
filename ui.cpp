@@ -350,8 +350,24 @@ bool RenderUI(HWND hwnd, AppSettings& settings, UINT gameWidth, UINT gameHeight,
                 "Hold Shift/Alt for faster/slower edits.\n"
                 "Double-click or Ctrl+click to enter a value.");
 
-            ImGui::SeparatorText("Blur");
+            const char* effectNames[] = {
+                "Blur",
+                "Reflective Surface",
+                "Virtual Ambilight LED"
+            };
+            int currentEffect = (int)settings.effectType;
+            if (currentEffect < 0 || currentEffect >= IM_ARRAYSIZE(effectNames))
+                currentEffect = 0;
+            if (ImGui::Combo("Effect", &currentEffect, effectNames, IM_ARRAYSIZE(effectNames)))
             {
+                settings.effectType = (EffectType)currentEffect;
+                SaveSettings(settings);
+            }
+
+            ImGui::PushID("EffectParams");
+            if (settings.effectType == EffectType::Blur)
+            {
+                ImGui::SeparatorText("Blur");
                 if (ImGui::DragInt("Passes", (int*)&settings.blurPasses, 0.1f, 0, 128))
                 {
                     SaveSettings(settings);
@@ -367,8 +383,61 @@ bool RenderUI(HWND hwnd, AppSettings& settings, UINT gameWidth, UINT gameHeight,
                     SaveSettings(settings);
                 }
             }
+            else if (settings.effectType == EffectType::ContactBlur)
+            {
+                ImGui::SeparatorText("Reflective Surface");
+                int clearPercent = (int)(settings.contactBlurClearZone * 100.0f);
+                if (ImGui::SliderInt("Clear Reflection Zone", &clearPercent, 0, 80, "%d%%"))
+                {
+                    settings.contactBlurClearZone = (float)clearPercent / 100.0f;
+                    SaveSettings(settings);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Percentage of the black bar width next to the game with crystal-clear mirror reflections.");
+                }
+
+                if (ImGui::DragFloat("Diffusion Strength", &settings.contactBlurMaxBlur, 0.05f, 0.1f, 3.0f, "%.2f"))
+                {
+                    SaveSettings(settings);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Frosted glass diffusion intensity at the outer display bezel.");
+                }
+
+                if (ImGui::DragFloat("Diffusion Falloff", &settings.contactBlurFalloff, 0.05f, 0.2f, 4.0f, "%.2f"))
+                {
+                    SaveSettings(settings);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Curve controlling how quickly reflections transition from clear to frosted glass.\n"
+                                      "1.0 = linear spread, 2.0 = sharp transition towards the outer edge.");
+                }
+            }
+            else if (settings.effectType == EffectType::VirtualLed)
+            {
+                ImGui::SeparatorText("Virtual Ambilight LED");
+                int zones = (int)settings.ledZoneCount;
+                if (ImGui::SliderInt("LED Zones", &zones, 2, 32))
+                {
+                    settings.ledZoneCount = (UINT)zones;
+                    SaveSettings(settings);
+                }
+                if (ImGui::DragFloat("Cone Spread", &settings.ledSpread, 0.05f, 0.25f, 3.0f, "%.2f"))
+                    SaveSettings(settings);
+                if (ImGui::DragFloat("Distance Falloff", &settings.ledFalloff, 0.05f, 0.0f, 4.0f, "%.2f"))
+                    SaveSettings(settings);
+                if (ImGui::DragFloat("Saturation", &settings.ledSaturation, 0.05f, 0.5f, 2.5f, "%.2f"))
+                    SaveSettings(settings);
+                if (ImGui::DragFloat("Sample Depth", &settings.ledSampleDepth, 0.01f, 0.01f, 0.45f, "%.2f"))
+                    SaveSettings(settings);
+            }
+            ImGui::PopID();
 
             ImGui::SeparatorText("Vignette");
+            ImGui::PushID("Vignette");
             {
                 if (ImGui::Checkbox("Enabled", &settings.vignetteEnabled))
                     SaveSettings(settings);
@@ -388,6 +457,7 @@ bool RenderUI(HWND hwnd, AppSettings& settings, UINT gameWidth, UINT gameHeight,
                     SaveSettings(settings);
                 }
             }
+            ImGui::PopID();
 
             ImGui::SeparatorText("Misc");
             if (ImGui::DragInt("Frame rate", (int*)&settings.frameRate, 0.1f, 10, 500))
@@ -402,17 +472,26 @@ bool RenderUI(HWND hwnd, AppSettings& settings, UINT gameWidth, UINT gameHeight,
             }
             ImGui::SameLine(); HelpMarker("Temporal color smoothing. 0 disables it; 300-1000 ms is a useful range.");
 
-            if (ImGui::DragInt("Zoom", (int*)&settings.zoom, 1, 0, 16))
+            if (settings.effectType == EffectType::Blur)
             {
-                settings.zoom = std::clamp(settings.zoom, 0u, 16u);
-                SaveSettings(settings);
+                if (ImGui::DragInt("Zoom", (int*)&settings.zoom, 1, 0, 16))
+                {
+                    settings.zoom = std::clamp(settings.zoom, 0u, 16u);
+                    SaveSettings(settings);
+                }
             }
 
-            if (ImGui::DragFloat("Stretch", &settings.stretchFactor, 0.01f, 0.1f, 5.0f))
-                SaveSettings(settings);
+            if (settings.effectType == EffectType::Blur || settings.effectType == EffectType::ContactBlur)
+            {
+                if (ImGui::DragFloat("Stretch", &settings.stretchFactor, 0.01f, 0.1f, 5.0f))
+                    SaveSettings(settings);
+            }
 
-            if (ImGui::Checkbox("Mirrored", &settings.mirrored))
-                SaveSettings(settings);
+            if (settings.effectType == EffectType::Blur)
+            {
+                if (ImGui::Checkbox("Mirrored", &settings.mirrored))
+                    SaveSettings(settings);
+            }
 
             ImGui::EndTabItem();
         }
