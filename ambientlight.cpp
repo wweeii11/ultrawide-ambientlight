@@ -484,8 +484,9 @@ bool AmbientLight::RenderEffects()
     {
         D3D11_TEXTURE2D_DESC outDesc = {};
         rawEffectOutput.GetTexture()->GetDesc(&outDesc);
-        m_temporalTextures[0].RecreateTexture(m_device.Get(), outDesc.Format, outDesc.Width, outDesc.Height);
-        m_temporalTextures[1].RecreateTexture(m_device.Get(), outDesc.Format, outDesc.Width, outDesc.Height);
+        // Use 16-bit float for temporal accumulation to prevent 8-bit/10-bit UNORM quantization stalling
+        m_temporalTextures[0].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, outDesc.Width, outDesc.Height);
+        m_temporalTextures[1].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, outDesc.Width, outDesc.Height);
 
         INT64 now = 0;
         QueryPerformanceCounter((LARGE_INTEGER*)&now);
@@ -567,8 +568,16 @@ bool AmbientLight::RenderEffects()
     }
     else
     {
-        // Direct-to-canvas: effectSource has the black bars rendered directly at window resolution
-        m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), effectSource->GetTexture());
+        // Direct-to-canvas: effectSource has the black bars rendered directly at window resolution.
+        // When temporal smoothing is active, effectSource is R16G16B16A16_FLOAT so use m_copy to convert format.
+        if (m_settings.transitionTimeMs > 0)
+        {
+            m_copy.Render(m_deferred.Get(), m_effectCanvasTexture, *effectSource);
+        }
+        else
+        {
+            m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), effectSource->GetTexture());
+        }
     }
 
     m_effectRendered = true;
