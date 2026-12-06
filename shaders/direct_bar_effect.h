@@ -14,6 +14,12 @@ protected:
                            DXGI_FORMAT format, DXGI_COLOR_SPACE_TYPE colorSpace, UINT constantBufferSize)
     {
         HRESULT hr = S_OK;
+        if (m_device != device)
+        {
+            m_samplerState = nullptr;
+            m_constantBuffer = nullptr;
+            m_canvasTexture.Clear();
+        }
         m_device = device;
         m_context = context;
         m_gameWidth = gameWidth;

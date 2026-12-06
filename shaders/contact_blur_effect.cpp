@@ -15,6 +15,13 @@ HRESULT ContactBlurEffect::Initialize(ComPtr<ID3D11Device> device, ComPtr<ID3D11
                                       DXGI_FORMAT format, DXGI_COLOR_SPACE_TYPE colorSpace)
 {
     HRESULT hr = S_OK;
+    if (m_device != device)
+    {
+        m_shader = nullptr;
+        m_samplerState = nullptr;
+        m_constantBuffer = nullptr;
+        m_canvasTexture.Clear();
+    }
     m_device = device;
     m_context = context;
     m_gameWidth = gameWidth;

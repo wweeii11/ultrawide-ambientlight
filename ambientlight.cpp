@@ -320,6 +320,7 @@ HRESULT AmbientLight::Initialize(HWND hwnd)
 
     m_copy.Initialize(m_device, m_deferred.Get());
 
+    m_activeEffect.reset();
     m_gameTexture.Clear();
     m_temporalTextures[0].Clear();
     m_temporalTextures[1].Clear();

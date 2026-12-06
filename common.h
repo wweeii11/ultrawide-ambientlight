@@ -150,6 +150,7 @@ public:
         m_texture = nullptr;
         m_srv = nullptr;
         m_rtv = nullptr;
+        m_uav = nullptr;
     }
 
     HRESULT RecreateTexture(ID3D11Device* device, DXGI_FORMAT format, UINT width, UINT height, UINT mipLevels = 1, bool generateMips = false)

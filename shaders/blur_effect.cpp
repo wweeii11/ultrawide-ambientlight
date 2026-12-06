@@ -13,6 +13,10 @@ HRESULT BlurEffect::Initialize(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceC
                                UINT gameWidth, UINT gameHeight, UINT windowWidth, UINT windowHeight,
                                DXGI_FORMAT format, DXGI_COLOR_SPACE_TYPE colorSpace)
 {
+    if (m_device != device)
+    {
+        m_downsampledTexture.Clear();
+    }
     m_device = device;
     m_context = context;
     m_width = gameWidth;

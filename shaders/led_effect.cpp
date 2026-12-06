@@ -14,6 +14,11 @@ HRESULT VirtualLedEffect::Initialize(ComPtr<ID3D11Device> device, ComPtr<ID3D11D
                                      UINT gameWidth, UINT gameHeight, UINT windowWidth, UINT windowHeight,
                                      DXGI_FORMAT format, DXGI_COLOR_SPACE_TYPE colorSpace)
 {
+    if (m_device != device)
+    {
+        m_shader = nullptr;
+    }
+
     HRESULT hr = InitializeBase(device, context, gameWidth, gameHeight, windowWidth, windowHeight,
                                 format, colorSpace, sizeof(LedConstants));
     RETURN_IF_FAILED(hr);
