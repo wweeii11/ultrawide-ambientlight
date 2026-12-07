@@ -34,6 +34,8 @@
 #define DEFAULT_MIPMAP_LEVELS          5
 #define DEFAULT_DISPLAY                0
 #define DEFAULT_AUTO_DETECTION_INNER false
+#define DEFAULT_AUTO_DETECTION_JITTER_TOLERANCE 4
+#define DEFAULT_AUTO_DETECTION_CONFIRM_COUNT 2
 #define DEFAULT_HDR_SUPPORT          true
 #define DEFAULT_AUTO_DETECTION_ZOOM  false
 #define DEFAULT_DITHERING            true
@@ -123,6 +125,8 @@ struct AppSettings
     UINT autoDetectionReservedHeight = DEFAULT_AUTO_DETECTION_RESERVED_HEIGHT;
     bool autoDetectionInner = DEFAULT_AUTO_DETECTION_INNER;
     bool autoDetectionZoom = DEFAULT_AUTO_DETECTION_ZOOM;
+    UINT autoDetectionJitterTolerance = DEFAULT_AUTO_DETECTION_JITTER_TOLERANCE;
+    UINT autoDetectionConfirmCount = DEFAULT_AUTO_DETECTION_CONFIRM_COUNT;
     bool hdrSupport = DEFAULT_HDR_SUPPORT;
     bool dithering = DEFAULT_DITHERING;
     float ditherStrength = DEFAULT_DITHER_STRENGTH;

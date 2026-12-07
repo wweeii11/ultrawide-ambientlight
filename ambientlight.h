@@ -37,6 +37,9 @@ private:
     AppSettings m_settings;
     void UpdateSettings();
     void ValidateSettings();
+    void UpdateGameDimensions();
+    void UpdateBlackBars(const std::vector<BlackBar>& newBars);
+    static bool AreBarsSimilar(const std::vector<BlackBar>& a, const std::vector<BlackBar>& b, UINT tolerancePx);
 
     void EnsureEffect();
     std::unique_ptr<IAmbientEffect> CreateEffect(EffectType type);
@@ -77,6 +80,8 @@ private:
     UINT m_effectZoom;
 
     std::vector<BlackBar> m_blackBars;
+    std::vector<BlackBar> m_pendingBlackBars;
+    UINT m_pendingBarCount = 0;
 
     RECT m_dirtyRects[2];
 
@@ -99,10 +104,20 @@ private:
     INT64 m_lastTemporalTime = 0;
     UINT m_temporalIndex = 0;
 
+    bool m_fadingOut = false;
+    INT64 m_fadeOutStartTime = 0;
+    INT64 m_barTransitionEndTime = 0;
+    UINT m_forceFullPresentFrames = 0;
+
     HRESULT CreateOffscreen(DXGI_FORMAT format);
+    HRESULT CreateGameTextures(DXGI_FORMAT format);
 
     bool ShouldRenderEffect();
+    bool ShouldFadeOut();
+    bool IsBarTransitionActive() const;
+    void ApplyTemporalBlend(const TextureView& currentCanvas);
     bool RenderEffects();
+    void RenderFadeOut();
     void RenderConfig();
     void RenderBackBuffer();
     void ClearEffects();

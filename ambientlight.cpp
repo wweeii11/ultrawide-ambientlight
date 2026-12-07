@@ -13,6 +13,11 @@
 
 #define IS_BOX_EMPTY(box) ((box).left >= (box).right || (box).top >= (box).bottom)
 
+namespace
+{
+    constexpr double TEMPORAL_SETTLE_MULTIPLIER = 6.0;
+}
+
 D3D11_BOX GetMirroredBox(D3D11_BOX box, UINT width, UINT height)
 {
     D3D11_BOX mirrored = box;
@@ -94,6 +99,9 @@ RECT AmbientLight::GetPresentRect()
 
 void AmbientLight::UpdateSettings()
 {
+    m_pendingBlackBars.clear();
+    m_pendingBarCount = 0;
+
     ValidateSettings();
 
     if (m_hwnd)
@@ -128,6 +136,7 @@ void AmbientLight::UpdateSettings()
             colorSpace);
 
         InitUI(m_hwnd, m_device.Get(), m_deferred.Get(), m_settings);
+        m_forceFullPresentFrames = 2;
     }
 }
 
@@ -191,17 +200,7 @@ void AmbientLight::ValidateSettings()
     }
 
 
-    // use the width/height as aspect ratio, and calculate the game size base on the desktop size
-    m_gameWidth = m_windowWidth;
-    m_gameHeight = m_windowHeight;
-    if (m_blackBars.size() >= 2)
-    {
-        if (m_windowWidth > m_blackBars[0].width)
-            m_gameWidth = m_windowWidth - m_blackBars[0].width - m_blackBars[1].width;
-
-        if (m_windowHeight > m_blackBars[0].height)
-            m_gameHeight = m_windowHeight - m_blackBars[0].height - m_blackBars[1].height;
-    }
+    UpdateGameDimensions();
 
     // Validate blur settings
     m_settings.blurPasses = std::clamp(m_settings.blurPasses, 0u, 128u);
@@ -220,6 +219,80 @@ void AmbientLight::ValidateSettings()
     // Validate zoom
     m_settings.zoom = std::clamp(m_settings.zoom, 0u, 16u);
     m_effectZoom = m_settings.zoom * 4;
+
+    // Validate auto-detection hysteresis
+    m_settings.autoDetectionJitterTolerance = std::clamp(m_settings.autoDetectionJitterTolerance, 0u, 64u);
+    m_settings.autoDetectionConfirmCount = std::clamp(m_settings.autoDetectionConfirmCount, 1u, 20u);
+}
+
+void AmbientLight::UpdateGameDimensions()
+{
+    m_gameWidth = m_windowWidth;
+    m_gameHeight = m_windowHeight;
+    if (m_blackBars.size() >= 2)
+    {
+        if (m_windowWidth > m_blackBars[0].width)
+            m_gameWidth = m_windowWidth - m_blackBars[0].width - m_blackBars[1].width;
+
+        if (m_windowHeight > m_blackBars[0].height)
+            m_gameHeight = m_windowHeight - m_blackBars[0].height - m_blackBars[1].height;
+    }
+}
+
+bool AmbientLight::AreBarsSimilar(const std::vector<BlackBar>& a, const std::vector<BlackBar>& b, UINT tolerancePx)
+{
+    if (a.size() != b.size())
+        return false;
+
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        if (a[i].position != b[i].position ||
+            a[i].parentWidth != b[i].parentWidth ||
+            a[i].parentHeight != b[i].parentHeight)
+            return false;
+
+        if ((a[i].width == 0) != (b[i].width == 0) ||
+            (a[i].height == 0) != (b[i].height == 0))
+            return false;
+
+        UINT dw = (a[i].width > b[i].width) ? (a[i].width - b[i].width) : (b[i].width - a[i].width);
+        UINT dh = (a[i].height > b[i].height) ? (a[i].height - b[i].height) : (b[i].height - a[i].height);
+        if (dw > tolerancePx || dh > tolerancePx)
+            return false;
+    }
+
+    return true;
+}
+
+void AmbientLight::UpdateBlackBars(const std::vector<BlackBar>& newBars)
+{
+    const UINT prevGameWidth = m_gameWidth;
+    const UINT prevGameHeight = m_gameHeight;
+
+    m_blackBars = newBars;
+    UpdateGameDimensions();
+
+    m_forceFullPresentFrames = 2;
+    if (m_settings.transitionTimeMs > 0 && m_perfFreq > 0)
+    {
+        INT64 now = 0;
+        QueryPerformanceCounter((LARGE_INTEGER*)&now);
+        const double settleMs = m_settings.transitionTimeMs * TEMPORAL_SETTLE_MULTIPLIER;
+        m_barTransitionEndTime = now + (INT64)(settleMs * (double)m_perfFreq / 1000.0);
+    }
+    else
+    {
+        m_barTransitionEndTime = 0;
+    }
+
+    if (m_hwnd && ShouldRenderEffect())
+    {
+        if (m_gameWidth != prevGameWidth || m_gameHeight != prevGameHeight || !m_gameTexture.GetTexture())
+        {
+            auto df = GetDesktopFormat();
+            CreateGameTextures(df.format);
+        }
+    }
 }
 
 AmbientLight::DesktopFormat AmbientLight::GetDesktopFormat()
@@ -334,32 +407,51 @@ HRESULT AmbientLight::Initialize(HWND hwnd)
     return 0;
 }
 
-HRESULT AmbientLight::CreateOffscreen(DXGI_FORMAT format)
+HRESULT AmbientLight::CreateGameTextures(DXGI_FORMAT format)
 {
     HRESULT hr = S_OK;
     // Create with full mip chain (0) and enable mip generation support
     m_gameTexture.RecreateTexture(m_device.Get(), format, m_gameWidth, m_gameHeight, 0, true);
-
-    m_temporalTextures[0].Clear();
-    m_temporalTextures[1].Clear();
-    m_temporalReady = false;
-    m_lastTemporalTime = 0;
-    m_temporalIndex = 0;
 
     // Keep intermediate effect/canvas pipeline in 16-bit float to prevent quantization banding before final output
     m_processedEffectTexture.RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
         m_gameWidth,
         m_gameHeight);
 
-    m_effectCanvasTexture.RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
-        m_windowWidth,
-        m_windowHeight);
-
     if (m_activeEffect)
     {
         auto df = GetDesktopFormat();
         m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight,
                                    DXGI_FORMAT_R16G16B16A16_FLOAT, df.colorSpace);
+    }
+
+    return hr;
+}
+
+HRESULT AmbientLight::CreateOffscreen(DXGI_FORMAT format)
+{
+    HRESULT hr = CreateGameTextures(format);
+
+    m_effectCanvasTexture.RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
+        m_windowWidth,
+        m_windowHeight);
+
+    // Keep window-sized temporal textures across bar/settings changes so transitions stay smooth
+    ID3D11Texture2D* prevTemporal0 = m_temporalTextures[0].GetTexture();
+    ID3D11Texture2D* prevTemporal1 = m_temporalTextures[1].GetTexture();
+    m_temporalTextures[0].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
+        m_windowWidth,
+        m_windowHeight);
+    m_temporalTextures[1].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
+        m_windowWidth,
+        m_windowHeight);
+
+    if (m_temporalTextures[0].GetTexture() != prevTemporal0 ||
+        m_temporalTextures[1].GetTexture() != prevTemporal1)
+    {
+        m_temporalReady = false;
+        m_lastTemporalTime = 0;
+        m_temporalIndex = 0;
     }
 
     return hr;
@@ -385,7 +477,12 @@ void AmbientLight::Render()
         ScopedPerfTimer renderTimer(m_renderPerfTimer);
         if (ShouldRenderEffect())
         {
+            m_fadingOut = false;
             RenderEffects();
+        }
+        else if (ShouldFadeOut())
+        {
+            RenderFadeOut();
         }
         else
         {
@@ -413,6 +510,73 @@ void AmbientLight::Render()
 bool AmbientLight::ShouldRenderEffect()
 {
     return m_gameWidth < m_windowWidth || m_gameHeight < m_windowHeight;
+}
+
+bool AmbientLight::ShouldFadeOut()
+{
+    return m_settings.transitionTimeMs > 0 && m_temporalReady && (m_effectRendered || m_fadingOut);
+}
+
+bool AmbientLight::IsBarTransitionActive() const
+{
+    if (m_barTransitionEndTime == 0)
+        return false;
+
+    INT64 now = 0;
+    QueryPerformanceCounter((LARGE_INTEGER*)&now);
+    return now < m_barTransitionEndTime;
+}
+
+void AmbientLight::ApplyTemporalBlend(const TextureView& currentCanvas)
+{
+    if (m_settings.transitionTimeMs > 0)
+    {
+        // Use window-sized 16-bit float textures for temporal accumulation so bar changes cross-fade smoothly
+        m_temporalTextures[0].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, m_windowWidth, m_windowHeight);
+        m_temporalTextures[1].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, m_windowWidth, m_windowHeight);
+
+        INT64 now = 0;
+        QueryPerformanceCounter((LARGE_INTEGER*)&now);
+
+        double elapsedMs = 0.0;
+        if (!m_temporalReady)
+        {
+            // Fade in smoothly from transparent instead of snapping on
+            float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (ID3D11RenderTargetView* rtv = m_temporalTextures[0].GetRTV())
+            {
+                m_deferred->ClearRenderTargetView(rtv, clearColor);
+            }
+            m_temporalIndex = 0;
+            m_temporalReady = true;
+            elapsedMs = 1000.0 / (double)m_frameRate;
+        }
+        else if (m_lastTemporalTime != 0)
+        {
+            elapsedMs = std::clamp((double)(now - m_lastTemporalTime) * 1000.0 / m_perfFreq, 0.0, 1000.0);
+        }
+
+        const float blend = (float)(1.0 - std::exp(-elapsedMs / m_settings.transitionTimeMs));
+        const UINT nextIndex = 1 - m_temporalIndex;
+
+        m_copy.Render(m_deferred.Get(), m_temporalTextures[nextIndex], currentCanvas,
+            Copy::FlipNone, blend, m_temporalTextures[m_temporalIndex]);
+
+        m_temporalIndex = nextIndex;
+        m_lastTemporalTime = now;
+
+        m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), m_temporalTextures[m_temporalIndex].GetTexture());
+    }
+    else
+    {
+        m_temporalReady = false;
+        m_lastTemporalTime = 0;
+        m_temporalIndex = 0;
+        if (currentCanvas.GetTexture() != m_effectCanvasTexture.GetTexture())
+        {
+            m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), currentCanvas.GetTexture());
+        }
+    }
 }
 
 bool AmbientLight::RenderEffects()
@@ -484,56 +648,21 @@ bool AmbientLight::RenderEffects()
     if (!rawEffectOutput.GetTexture())
         return false;
 
-    TextureView* effectSource = &rawEffectOutput;
-    if (m_settings.transitionTimeMs > 0)
-    {
-        D3D11_TEXTURE2D_DESC outDesc = {};
-        rawEffectOutput.GetTexture()->GetDesc(&outDesc);
-        // Use 16-bit float for temporal accumulation to prevent 8-bit/10-bit UNORM quantization stalling
-        m_temporalTextures[0].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, outDesc.Width, outDesc.Height);
-        m_temporalTextures[1].RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, outDesc.Width, outDesc.Height);
-
-        INT64 now = 0;
-        QueryPerformanceCounter((LARGE_INTEGER*)&now);
-
-        float blend = 1.0f;
-        if (m_temporalReady && m_lastTemporalTime != 0)
-        {
-            const double elapsedMs = (double)(now - m_lastTemporalTime) * 1000.0 / m_perfFreq;
-            blend = (float)(1.0 - std::exp(-elapsedMs / m_settings.transitionTimeMs));
-        }
-
-        const UINT nextIndex = m_temporalReady ? 1 - m_temporalIndex : 0;
-        TextureView previous = m_temporalReady ? m_temporalTextures[m_temporalIndex] : TextureView();
-        m_copy.Render(m_deferred.Get(), m_temporalTextures[nextIndex], rawEffectOutput,
-            Copy::FlipNone, blend, previous);
-        m_temporalIndex = nextIndex;
-        effectSource = &m_temporalTextures[m_temporalIndex];
-        m_temporalReady = true;
-        m_lastTemporalTime = now;
-    }
-    else
-    {
-        m_temporalReady = false;
-        m_lastTemporalTime = 0;
-        m_temporalIndex = 0;
-    }
-
     if (m_activeEffect && m_activeEffect->RequiresBarProjection())
     {
         D3D11_TEXTURE2D_DESC srcDesc = {};
-        effectSource->GetTexture()->GetDesc(&srcDesc);
+        rawEffectOutput.GetTexture()->GetDesc(&srcDesc);
         UINT effWidth = srcDesc.Width;
         UINT effHeight = srcDesc.Height;
 
         if (effWidth > m_effectZoom * 2 && effHeight > m_effectZoom * 2)
         {
             m_copy.Render(m_deferred.Get(), m_processedEffectTexture, 0, 0, m_gameWidth, m_gameHeight,
-                *effectSource, m_effectZoom, m_effectZoom, effWidth - m_effectZoom * 2, effHeight - m_effectZoom * 2);
+                rawEffectOutput, m_effectZoom, m_effectZoom, effWidth - m_effectZoom * 2, effHeight - m_effectZoom * 2);
         }
         else
         {
-            m_copy.Render(m_deferred.Get(), m_processedEffectTexture, *effectSource);
+            m_copy.Render(m_deferred.Get(), m_processedEffectTexture, rawEffectOutput);
         }
 
         ID3D11RenderTargetView* rtv = m_effectCanvasTexture.GetRTV();
@@ -560,6 +689,8 @@ bool AmbientLight::RenderEffects()
 
             D3D11_BOX src = srcBar.toBox();
             D3D11_BOX dst = m_blackBars[i].toBox();
+            if (IS_BOX_EMPTY(src) || IS_BOX_EMPTY(dst))
+                continue;
 
             Copy::Flip flip = Copy::FlipNone;
             if (m_settings.mirrored)
@@ -570,16 +701,47 @@ bool AmbientLight::RenderEffects()
             m_copy.Render(m_deferred.Get(), m_effectCanvasTexture, dst.left, dst.top, RECT_WIDTH(dst), RECT_HEIGHT(dst),
                 m_processedEffectTexture, src.left, src.top, RECT_WIDTH(src), RECT_HEIGHT(src), flip);
         }
+
+        ApplyTemporalBlend(m_effectCanvasTexture);
     }
     else
     {
-        // Direct-to-canvas: both effectSource and m_effectCanvasTexture are R16G16B16A16_FLOAT
-        m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), effectSource->GetTexture());
+        // Direct-to-canvas: rawEffectOutput is already window-sized R16G16B16A16_FLOAT
+        ApplyTemporalBlend(rawEffectOutput);
     }
 
     m_effectRendered = true;
 
     return true;
+}
+
+void AmbientLight::RenderFadeOut()
+{
+    INT64 now = 0;
+    QueryPerformanceCounter((LARGE_INTEGER*)&now);
+
+    if (!m_fadingOut)
+    {
+        m_fadingOut = true;
+        m_fadeOutStartTime = now;
+    }
+
+    const double fadeElapsedMs = (double)(now - m_fadeOutStartTime) * 1000.0 / m_perfFreq;
+    if (fadeElapsedMs >= m_settings.transitionTimeMs * TEMPORAL_SETTLE_MULTIPLIER)
+    {
+        m_fadingOut = false;
+        ClearEffects();
+        return;
+    }
+
+    ID3D11RenderTargetView* rtv = m_effectCanvasTexture.GetRTV();
+    float color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    m_deferred->ClearRenderTargetView(rtv, color);
+
+    ApplyTemporalBlend(m_effectCanvasTexture);
+
+    m_effectRendered = true;
+    m_zoomRendered = false;
 }
 
 void AmbientLight::ClearEffects()
@@ -590,11 +752,15 @@ void AmbientLight::ClearEffects()
         float color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         m_deferred->ClearRenderTargetView(rtv, color);
 
-        // force next present
+        // force full present on both swapchain buffers to clear vacated bar regions
         m_presented = false;
+        m_forceFullPresentFrames = 2;
     }
     m_effectRendered = false;
     m_zoomRendered = false;
+    m_fadingOut = false;
+    m_fadeOutStartTime = 0;
+    m_barTransitionEndTime = 0;
     m_temporalReady = false;
     m_lastTemporalTime = 0;
     m_temporalIndex = 0;
@@ -739,6 +905,14 @@ void AmbientLight::Present()
         m_swapchain->Present(1, 0);
         m_presented = true;
     }
+    else if (m_fadingOut || IsBarTransitionActive() || m_forceFullPresentFrames > 0)
+    {
+        // Present full backbuffer while bars are fading/resizing so vacated regions are properly updated
+        if (m_forceFullPresentFrames > 0)
+            m_forceFullPresentFrames--;
+        m_swapchain->Present(1, 0);
+        m_presented = true;
+    }
     else
     {
         if (!m_presented)
@@ -797,15 +971,39 @@ void AmbientLight::Detect()
 
             std::vector<BlackBar> detected = m_detection.GetDetectedBars();
 
-            bool updateSettings = false;
-            if (detected != m_blackBars)
+            if (m_blackBars.empty())
             {
-                updateSettings = true;
+                // Initial detection: commit immediately without confirmation delay
+                UpdateBlackBars(detected);
+                m_pendingBlackBars.clear();
+                m_pendingBarCount = 0;
             }
-
-            if (updateSettings)
+            else if (AreBarsSimilar(detected, m_blackBars, m_settings.autoDetectionJitterTolerance))
             {
-                UpdateSettings();
+                // Within jitter deadzone of current bars: cancel any pending change
+                m_pendingBlackBars.clear();
+                m_pendingBarCount = 0;
+            }
+            else
+            {
+                // Require consecutive matching detections before committing a bar layout change
+                if (AreBarsSimilar(detected, m_pendingBlackBars, m_settings.autoDetectionJitterTolerance))
+                {
+                    m_pendingBarCount++;
+                    m_pendingBlackBars = detected;
+                }
+                else
+                {
+                    m_pendingBlackBars = detected;
+                    m_pendingBarCount = 1;
+                }
+
+                if (m_pendingBarCount >= m_settings.autoDetectionConfirmCount)
+                {
+                    UpdateBlackBars(m_pendingBlackBars);
+                    m_pendingBlackBars.clear();
+                    m_pendingBarCount = 0;
+                }
             }
         }
     }

@@ -250,6 +250,12 @@ bool ReadSettings(AppSettings& settings)
     bool autoDetectionZoom = DEFAULT_AUTO_DETECTION_ZOOM;
     inipp::get_value(ini.sections["Game"], "AutoDetectionZoom", autoDetectionZoom);
 
+    UINT autoDetectionJitterTolerance = DEFAULT_AUTO_DETECTION_JITTER_TOLERANCE;
+    inipp::get_value(ini.sections["Game"], "AutoDetectionJitterTolerance", autoDetectionJitterTolerance);
+
+    UINT autoDetectionConfirmCount = DEFAULT_AUTO_DETECTION_CONFIRM_COUNT;
+    inipp::get_value(ini.sections["Game"], "AutoDetectionConfirmCount", autoDetectionConfirmCount);
+
     bool showInTaskbar = DEFAULT_SHOW_IN_TASKBAR;
     inipp::get_value(ini.sections["UI"], "ShowInTaskbar", showInTaskbar);
 
@@ -306,6 +312,8 @@ bool ReadSettings(AppSettings& settings)
     settings.autoDetectionReservedWidth = autoDetectionReservedWidth;
     settings.autoDetectionReservedHeight = autoDetectionReservedHeight;
     settings.autoDetectionInner = autoDetectionInner;
+    settings.autoDetectionJitterTolerance = autoDetectionJitterTolerance;
+    settings.autoDetectionConfirmCount = autoDetectionConfirmCount;
     settings.uiScale = uiScale;
     settings.hdrSupport = hdrSupport;
     settings.dithering = dithering;
@@ -423,6 +431,8 @@ void SaveSettings(AppSettings& settings)
     ini.sections["Game"]["AutoDetectionReservedHeight"] = std::to_string(settings.autoDetectionReservedHeight);
     ini.sections["Game"]["AutoDetectionInner"] = settings.autoDetectionInner ? "true" : "false";
     ini.sections["Game"]["AutoDetectionZoom"] = settings.autoDetectionZoom ? "true" : "false";
+    ini.sections["Game"]["AutoDetectionJitterTolerance"] = std::to_string(settings.autoDetectionJitterTolerance);
+    ini.sections["Game"]["AutoDetectionConfirmCount"] = std::to_string(settings.autoDetectionConfirmCount);
     ini.sections["Game"]["HDRSupport"] = settings.hdrSupport ? "true" : "false";
     ini.sections["Game"]["Dithering"] = settings.dithering ? "true" : "false";
     ini.sections["Game"]["DitherStrength"] = std::to_string(settings.ditherStrength);
