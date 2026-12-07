@@ -140,7 +140,8 @@ void AmbientLight::EnsureEffect()
         if (m_activeEffect && m_device)
         {
             auto df = GetDesktopFormat();
-            m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight, df.format, df.colorSpace);
+            m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight,
+                                       DXGI_FORMAT_R16G16B16A16_FLOAT, df.colorSpace);
         }
     }
 }
@@ -319,6 +320,7 @@ HRESULT AmbientLight::Initialize(HWND hwnd)
     m_ready = true;
 
     m_copy.Initialize(m_device, m_deferred.Get());
+    m_quad.Initialize(m_device, m_deferred.Get());
 
     m_activeEffect.reset();
     m_gameTexture.Clear();
@@ -344,18 +346,20 @@ HRESULT AmbientLight::CreateOffscreen(DXGI_FORMAT format)
     m_lastTemporalTime = 0;
     m_temporalIndex = 0;
 
-    m_processedEffectTexture.RecreateTexture(m_device.Get(), format,
+    // Keep intermediate effect/canvas pipeline in 16-bit float to prevent quantization banding before final output
+    m_processedEffectTexture.RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
         m_gameWidth,
         m_gameHeight);
 
-    m_effectCanvasTexture.RecreateTexture(m_device.Get(), format,
+    m_effectCanvasTexture.RecreateTexture(m_device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT,
         m_windowWidth,
         m_windowHeight);
 
     if (m_activeEffect)
     {
         auto df = GetDesktopFormat();
-        m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight, format, df.colorSpace);
+        m_activeEffect->Initialize(m_device, m_deferred, m_gameWidth, m_gameHeight, m_windowWidth, m_windowHeight,
+                                   DXGI_FORMAT_R16G16B16A16_FLOAT, df.colorSpace);
     }
 
     return hr;
@@ -569,16 +573,8 @@ bool AmbientLight::RenderEffects()
     }
     else
     {
-        // Direct-to-canvas: effectSource has the black bars rendered directly at window resolution.
-        // When temporal smoothing is active, effectSource is R16G16B16A16_FLOAT so use m_copy to convert format.
-        if (m_settings.transitionTimeMs > 0)
-        {
-            m_copy.Render(m_deferred.Get(), m_effectCanvasTexture, *effectSource);
-        }
-        else
-        {
-            m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), effectSource->GetTexture());
-        }
+        // Direct-to-canvas: both effectSource and m_effectCanvasTexture are R16G16B16A16_FLOAT
+        m_deferred->CopyResource(m_effectCanvasTexture.GetTexture(), effectSource->GetTexture());
     }
 
     m_effectRendered = true;
@@ -702,7 +698,18 @@ void AmbientLight::RenderBackBuffer()
         }
     }
 
-    m_deferred->CopyResource(backview.GetTexture(), m_effectCanvasTexture.GetTexture());
+    float ditherScale = 0.0f;
+    if (m_settings.dithering)
+    {
+        float strength = std::clamp(m_settings.ditherStrength, 0.0f, 16.0f);
+        DXGI_FORMAT backFormat = GetDesktopFormat().format;
+        if (backFormat == DXGI_FORMAT_B8G8R8A8_UNORM)
+            ditherScale = strength / 255.0f;
+        else if (backFormat == DXGI_FORMAT_R10G10B10A2_UNORM)
+            ditherScale = strength / 1023.0f;
+    }
+
+    m_quad.Present(m_deferred.Get(), m_effectCanvasTexture.GetSRV(), rtv_back, m_windowWidth, m_windowHeight, ditherScale);
 
     m_deferred->OMSetRenderTargets(1, &rtv_back, nullptr);
     if (m_showConfigWindow)

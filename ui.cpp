@@ -472,6 +472,17 @@ bool RenderUI(HWND hwnd, AppSettings& settings, UINT gameWidth, UINT gameHeight,
             }
             ImGui::SameLine(); HelpMarker("Temporal color smoothing. 0 disables it; 300-1000 ms is a useful range.");
 
+            if (ImGui::Checkbox("Dithering", &settings.dithering))
+                SaveSettings(settings);
+            ImGui::SameLine(); HelpMarker("Apply triangular-PDF dithering on final output to reduce gradient banding.");
+            if (settings.dithering)
+            {
+                if (ImGui::DragFloat("Dither Strength", &settings.ditherStrength, 0.1f, 0.5f, 16.0f, "%.1fx"))
+                    SaveSettings(settings);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Multiplier in LSBs (1.0x = standard 1 LSB). Higher values further mask dark banding with subtle grain.");
+            }
+
             if (settings.effectType == EffectType::Blur)
             {
                 if (ImGui::DragInt("Zoom", (int*)&settings.zoom, 1, 0, 16))

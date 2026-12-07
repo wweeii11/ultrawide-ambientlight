@@ -265,6 +265,12 @@ bool ReadSettings(AppSettings& settings)
     bool hdrSupport = DEFAULT_HDR_SUPPORT;
     inipp::get_value(ini.sections["Game"], "HDRSupport", hdrSupport);
 
+    bool dithering = DEFAULT_DITHERING;
+    inipp::get_value(ini.sections["Game"], "Dithering", dithering);
+
+    float ditherStrength = DEFAULT_DITHER_STRENGTH;
+    inipp::get_value(ini.sections["Game"], "DitherStrength", ditherStrength);
+
     settings.loaded = true;
     settings.effectType = static_cast<EffectType>(effectType);
     settings.contactBlurFalloff = contactBlurFalloff;
@@ -302,6 +308,8 @@ bool ReadSettings(AppSettings& settings)
     settings.autoDetectionInner = autoDetectionInner;
     settings.uiScale = uiScale;
     settings.hdrSupport = hdrSupport;
+    settings.dithering = dithering;
+    settings.ditherStrength = ditherStrength;
 
     std::string currentRes = "";
     inipp::get_value(ini.sections["Game"], "Resolution", currentRes);
@@ -416,6 +424,8 @@ void SaveSettings(AppSettings& settings)
     ini.sections["Game"]["AutoDetectionInner"] = settings.autoDetectionInner ? "true" : "false";
     ini.sections["Game"]["AutoDetectionZoom"] = settings.autoDetectionZoom ? "true" : "false";
     ini.sections["Game"]["HDRSupport"] = settings.hdrSupport ? "true" : "false";
+    ini.sections["Game"]["Dithering"] = settings.dithering ? "true" : "false";
+    ini.sections["Game"]["DitherStrength"] = std::to_string(settings.ditherStrength);
     ini.sections["UI"]["ShowInTaskbar"] = settings.showInTaskbar ? "true" : "false";
     ini.sections["UI"]["PopupConfigOnFocus"] = settings.popupConfigOnFocus ? "true" : "false";
     ini.sections["UI"]["UIScale"] = std::to_string(settings.uiScale);

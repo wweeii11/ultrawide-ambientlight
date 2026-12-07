@@ -36,6 +36,8 @@
 #define DEFAULT_AUTO_DETECTION_INNER false
 #define DEFAULT_HDR_SUPPORT          true
 #define DEFAULT_AUTO_DETECTION_ZOOM  false
+#define DEFAULT_DITHERING            true
+#define DEFAULT_DITHER_STRENGTH      4.0f
 
 #define DEFAULT_CONTACT_BLUR_FALLOFF     1.5f
 #define DEFAULT_CONTACT_BLUR_CLEAR_ZONE  0.25f
@@ -122,6 +124,8 @@ struct AppSettings
     bool autoDetectionInner = DEFAULT_AUTO_DETECTION_INNER;
     bool autoDetectionZoom = DEFAULT_AUTO_DETECTION_ZOOM;
     bool hdrSupport = DEFAULT_HDR_SUPPORT;
+    bool dithering = DEFAULT_DITHERING;
+    float ditherStrength = DEFAULT_DITHER_STRENGTH;
     bool showInTaskbar = DEFAULT_SHOW_IN_TASKBAR;
     bool popupConfigOnFocus = true;
     float uiScale = DEFAULT_UI_SCALE;

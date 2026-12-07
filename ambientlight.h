@@ -58,6 +58,7 @@ private:
     std::unique_ptr<IAmbientEffect> m_activeEffect;
     EffectType m_currentEffectType;
     Copy m_copy;
+    FullScreenQuad m_quad;
     Vignette m_vignette;
     Detection m_detection;
     ElapsedTimer m_detectionTimer;

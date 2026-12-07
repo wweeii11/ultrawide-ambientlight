@@ -38,7 +38,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 
     // Coordinate along the border edge (v for Left/Right, u for Top/Bottom)
     float edgeCoord = (barPosition >= 2) ? baseUV.y : baseUV.x;
-    float depth = clamp(sampleDepth, 0.01f, 0.45f) * 0.5f;
+    float depth = clamp(sampleDepth, 0.01f, 0.45f);
 
     // Physical LED cone: softer base width at the border (t=0), fanning out as t increases
     float coneSigma = zoneWidth * max(0.25f, spread) * (0.42f + 0.90f * t);
@@ -55,13 +55,22 @@ void main(uint3 DTid : SV_DispatchThreadID)
         if (distAlong > coneSigma * 3.5f)
             continue;
 
-        float2 zoneUV;
-        if (barPosition == 2)      zoneUV = float2(depth, zoneCenter);
-        else if (barPosition == 3) zoneUV = float2(1.0f - depth, zoneCenter);
-        else if (barPosition == 0) zoneUV = float2(zoneCenter, depth);
-        else                       zoneUV = float2(zoneCenter, 1.0f - depth);
+        // Average across the border strip [0 .. depth] using 4 evenly spaced taps
+        float3 ledColor = 0.0f;
+        [unroll]
+        for (int s = 0; s < 4; s++)
+        {
+            float d = ((float(s) + 0.5f) * 0.25f) * depth;
+            float2 zoneUV;
+            if (barPosition == 2)      zoneUV = float2(d, zoneCenter);
+            else if (barPosition == 3) zoneUV = float2(1.0f - d, zoneCenter);
+            else if (barPosition == 0) zoneUV = float2(zoneCenter, d);
+            else                       zoneUV = float2(zoneCenter, 1.0f - d);
 
-        float3 ledColor = gGameTexture.SampleLevel(samLinear, zoneUV, 4.5f).rgb;
+            ledColor += gGameTexture.SampleLevel(samLinear, zoneUV, 4.0f).rgb;
+        }
+        ledColor *= 0.25f;
+
         float w = exp(-0.5f * (distAlong * distAlong) / (coneSigma * coneSigma));
         accumColor += ledColor * w;
         accumWeight += w;
