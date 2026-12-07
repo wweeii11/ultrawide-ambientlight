@@ -23,6 +23,7 @@ HRESULT BlurEffect::Initialize(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceC
     m_height = gameHeight;
     m_format = format;
 
+    m_copy.Initialize(device, context);
     RecreateBuffers();
     return S_OK;
 }
@@ -59,9 +60,8 @@ HRESULT BlurEffect::Render(const AmbientRenderContext& ctx, TextureView& target)
         ctx.context->GenerateMips(ctx.source.GetSRV());
     }
 
-    // Extract the requested mip level to the downsampled texture
-    ctx.context->CopySubresourceRegion(m_downsampledTexture.GetTexture(), 0, 0, 0, 0,
-                                       ctx.source.GetTexture(), m_mipmapLevels, nullptr);
+    // Extract and format-convert the requested mip level to the 16-bit float downsampled texture
+    m_copy.Render(ctx.context, m_downsampledTexture, ctx.source, Copy::FlipNone, 1.0f, {}, (float)m_mipmapLevels);
 
     // Apply separable Gaussian blur passes
     if (m_blurPasses > 0)

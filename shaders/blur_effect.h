@@ -2,6 +2,7 @@
 
 #include "ambient_effect.h"
 #include "blur.h"
+#include "copy.h"
 
 class BlurEffect : public IAmbientEffect
 {
@@ -26,6 +27,7 @@ private:
     ComPtr<ID3D11DeviceContext> m_context;
 
     Blur m_blur;
+    Copy m_copy;
     TextureView m_downsampledTexture;
 
     UINT m_width = 0;

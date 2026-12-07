@@ -7,7 +7,7 @@ cbuffer CopyParams : register(b0)
     uint flipHorizontal; // 1 to flip, 0 otherwise
     uint flipVertical; // 1 to flip, 0 otherwise
     float blend;
-    float padding; // Align to 16 bytes
+    float mipLevel;
 };
 
 Texture2D<float4> gInput : register(t0);
@@ -52,7 +52,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
     float2 finalUV = srcUVStart + (uv * srcUVSize);
 
     // 6. Sample with bilinear interpolation and blend with the previous frame
-    float4 current = gInput.SampleLevel(samLinear, finalUV, 0);
+    float4 current = gInput.SampleLevel(samLinear, finalUV, mipLevel);
     [branch]
     if (blend >= 1.0f)
         gOutput[outCoord.xy] = current;
