@@ -1,10 +1,14 @@
-﻿#pragma once
+#pragma once
 
 #include "common.h"
 #include "capture.h"
 #include "dcomp.h"
 #include "shaders/copy.h"
 #include "shaders/blur.h"
+#include "shaders/ambient_effect.h"
+#include "shaders/blur_effect.h"
+#include "shaders/contact_blur_effect.h"
+#include "shaders/led_effect.h"
 #include "shaders/fullscreenquad.h"
 #include "shaders/vignette.h"
 #include "shaders/detect.h"
@@ -33,6 +37,12 @@ private:
     AppSettings m_settings;
     void UpdateSettings();
     void ValidateSettings();
+    void UpdateGameDimensions();
+    void UpdateBlackBars(const std::vector<BlackBar>& newBars);
+    static bool AreBarsSimilar(const std::vector<BlackBar>& a, const std::vector<BlackBar>& b, UINT tolerancePx);
+
+    void EnsureEffect();
+    std::unique_ptr<IAmbientEffect> CreateEffect(EffectType type);
 
     DesktopFormat GetDesktopFormat();
 
@@ -48,9 +58,10 @@ private:
     ComPtr<IDCompositionVisual> m_dcompVisual;
 
     DesktopCapture m_capture;
-    Blur m_blurDownscale;
-    Blur m_blurPre;
+    std::unique_ptr<IAmbientEffect> m_activeEffect;
+    EffectType m_currentEffectType;
     Copy m_copy;
+    FullScreenQuad m_quad;
     Vignette m_vignette;
     Detection m_detection;
     ElapsedTimer m_detectionTimer;
@@ -69,6 +80,8 @@ private:
     UINT m_effectZoom;
 
     std::vector<BlackBar> m_blackBars;
+    std::vector<BlackBar> m_pendingBlackBars;
+    UINT m_pendingBarCount = 0;
 
     RECT m_dirtyRects[2];
 
@@ -83,19 +96,28 @@ private:
     PerfTimer m_capturePerfTimer = { "capture" };
 
     TextureView m_gameTexture;
-    TextureView m_downsampledTexture;
     TextureView m_temporalTextures[2];
-    TextureView m_processedBlurTexture;
+    TextureView m_processedEffectTexture;
     TextureView m_effectCanvasTexture;
 
     bool m_temporalReady = false;
     INT64 m_lastTemporalTime = 0;
     UINT m_temporalIndex = 0;
 
+    bool m_fadingOut = false;
+    INT64 m_fadeOutStartTime = 0;
+    INT64 m_barTransitionEndTime = 0;
+    UINT m_forceFullPresentFrames = 0;
+
     HRESULT CreateOffscreen(DXGI_FORMAT format);
+    HRESULT CreateGameTextures(DXGI_FORMAT format);
 
     bool ShouldRenderEffect();
+    bool ShouldFadeOut();
+    bool IsBarTransitionActive() const;
+    void ApplyTemporalBlend(const TextureView& currentCanvas);
     bool RenderEffects();
+    void RenderFadeOut();
     void RenderConfig();
     void RenderBackBuffer();
     void ClearEffects();

@@ -151,6 +151,29 @@ bool ReadSettings(AppSettings& settings)
     ini.parse(is);
     ini.strip_trailing_comments();
 
+    int effectType = (int)DEFAULT_EFFECT_TYPE;
+    inipp::get_value(ini.sections["Game"], "EffectType", effectType);
+
+    float contactBlurFalloff = DEFAULT_CONTACT_BLUR_FALLOFF;
+    inipp::get_value(ini.sections["Game"], "ContactBlurFalloff", contactBlurFalloff);
+
+    float contactBlurMaxBlur = DEFAULT_CONTACT_BLUR_MAX_BLUR;
+    inipp::get_value(ini.sections["Game"], "ContactBlurMaxBlur", contactBlurMaxBlur);
+
+    float contactBlurClearZone = DEFAULT_CONTACT_BLUR_CLEAR_ZONE;
+    inipp::get_value(ini.sections["Game"], "ContactBlurClearZone", contactBlurClearZone);
+
+    UINT ledZoneCount = DEFAULT_LED_ZONE_COUNT;
+    inipp::get_value(ini.sections["Game"], "LedZoneCount", ledZoneCount);
+    float ledSpread = DEFAULT_LED_SPREAD;
+    inipp::get_value(ini.sections["Game"], "LedSpread", ledSpread);
+    float ledFalloff = DEFAULT_LED_FALLOFF;
+    inipp::get_value(ini.sections["Game"], "LedFalloff", ledFalloff);
+    float ledSaturation = DEFAULT_LED_SATURATION;
+    inipp::get_value(ini.sections["Game"], "LedSaturation", ledSaturation);
+    float ledSampleDepth = DEFAULT_LED_SAMPLE_DEPTH;
+    inipp::get_value(ini.sections["Game"], "LedSampleDepth", ledSampleDepth);
+
     int blur = DEFAULT_BLUR_PASSES;
     inipp::get_value(ini.sections["Game"], "BlurStrength", blur);
 
@@ -227,6 +250,12 @@ bool ReadSettings(AppSettings& settings)
     bool autoDetectionZoom = DEFAULT_AUTO_DETECTION_ZOOM;
     inipp::get_value(ini.sections["Game"], "AutoDetectionZoom", autoDetectionZoom);
 
+    UINT autoDetectionJitterTolerance = DEFAULT_AUTO_DETECTION_JITTER_TOLERANCE;
+    inipp::get_value(ini.sections["Game"], "AutoDetectionJitterTolerance", autoDetectionJitterTolerance);
+
+    UINT autoDetectionConfirmCount = DEFAULT_AUTO_DETECTION_CONFIRM_COUNT;
+    inipp::get_value(ini.sections["Game"], "AutoDetectionConfirmCount", autoDetectionConfirmCount);
+
     bool showInTaskbar = DEFAULT_SHOW_IN_TASKBAR;
     inipp::get_value(ini.sections["UI"], "ShowInTaskbar", showInTaskbar);
 
@@ -242,7 +271,22 @@ bool ReadSettings(AppSettings& settings)
     bool hdrSupport = DEFAULT_HDR_SUPPORT;
     inipp::get_value(ini.sections["Game"], "HDRSupport", hdrSupport);
 
+    bool dithering = DEFAULT_DITHERING;
+    inipp::get_value(ini.sections["Game"], "Dithering", dithering);
+
+    float ditherStrength = DEFAULT_DITHER_STRENGTH;
+    inipp::get_value(ini.sections["Game"], "DitherStrength", ditherStrength);
+
     settings.loaded = true;
+    settings.effectType = static_cast<EffectType>(effectType);
+    settings.contactBlurFalloff = contactBlurFalloff;
+    settings.contactBlurClearZone = contactBlurClearZone;
+    settings.contactBlurMaxBlur = contactBlurMaxBlur;
+    settings.ledZoneCount = ledZoneCount;
+    settings.ledSpread = ledSpread;
+    settings.ledFalloff = ledFalloff;
+    settings.ledSaturation = ledSaturation;
+    settings.ledSampleDepth = ledSampleDepth;
     settings.blurPasses = blur;
     settings.blurSamples = blurSamples;
     settings.mipmapLevels = mipmapLevels;
@@ -268,8 +312,12 @@ bool ReadSettings(AppSettings& settings)
     settings.autoDetectionReservedWidth = autoDetectionReservedWidth;
     settings.autoDetectionReservedHeight = autoDetectionReservedHeight;
     settings.autoDetectionInner = autoDetectionInner;
+    settings.autoDetectionJitterTolerance = autoDetectionJitterTolerance;
+    settings.autoDetectionConfirmCount = autoDetectionConfirmCount;
     settings.uiScale = uiScale;
     settings.hdrSupport = hdrSupport;
+    settings.dithering = dithering;
+    settings.ditherStrength = ditherStrength;
 
     std::string currentRes = "";
     inipp::get_value(ini.sections["Game"], "Resolution", currentRes);
@@ -350,6 +398,15 @@ void SaveSettings(AppSettings& settings)
 
     ini.sections["Game"]["Display"] = std::to_string(settings.display);
     ini.sections["Game"]["Resolution"] = settings.resolutions.current;
+    ini.sections["Game"]["EffectType"] = std::to_string(static_cast<int>(settings.effectType));
+    ini.sections["Game"]["ContactBlurFalloff"] = std::to_string(settings.contactBlurFalloff);
+    ini.sections["Game"]["ContactBlurClearZone"] = std::to_string(settings.contactBlurClearZone);
+    ini.sections["Game"]["ContactBlurMaxBlur"] = std::to_string(settings.contactBlurMaxBlur);
+    ini.sections["Game"]["LedZoneCount"] = std::to_string(settings.ledZoneCount);
+    ini.sections["Game"]["LedSpread"] = std::to_string(settings.ledSpread);
+    ini.sections["Game"]["LedFalloff"] = std::to_string(settings.ledFalloff);
+    ini.sections["Game"]["LedSaturation"] = std::to_string(settings.ledSaturation);
+    ini.sections["Game"]["LedSampleDepth"] = std::to_string(settings.ledSampleDepth);
     ini.sections["Game"]["BlurStrength"] = std::to_string(settings.blurPasses);
     ini.sections["Game"]["BlurSamples"] = std::to_string(settings.blurSamples);
     ini.sections["Game"]["MipmapLevels"] = std::to_string(settings.mipmapLevels);
@@ -374,7 +431,11 @@ void SaveSettings(AppSettings& settings)
     ini.sections["Game"]["AutoDetectionReservedHeight"] = std::to_string(settings.autoDetectionReservedHeight);
     ini.sections["Game"]["AutoDetectionInner"] = settings.autoDetectionInner ? "true" : "false";
     ini.sections["Game"]["AutoDetectionZoom"] = settings.autoDetectionZoom ? "true" : "false";
+    ini.sections["Game"]["AutoDetectionJitterTolerance"] = std::to_string(settings.autoDetectionJitterTolerance);
+    ini.sections["Game"]["AutoDetectionConfirmCount"] = std::to_string(settings.autoDetectionConfirmCount);
     ini.sections["Game"]["HDRSupport"] = settings.hdrSupport ? "true" : "false";
+    ini.sections["Game"]["Dithering"] = settings.dithering ? "true" : "false";
+    ini.sections["Game"]["DitherStrength"] = std::to_string(settings.ditherStrength);
     ini.sections["UI"]["ShowInTaskbar"] = settings.showInTaskbar ? "true" : "false";
     ini.sections["UI"]["PopupConfigOnFocus"] = settings.popupConfigOnFocus ? "true" : "false";
     ini.sections["UI"]["UIScale"] = std::to_string(settings.uiScale);

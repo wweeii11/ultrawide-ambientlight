@@ -25,7 +25,7 @@ struct COPY_PARAMETERS
     uint32_t flipHorizontal;
     uint32_t flipVertical;
     float    blend;
-    float    padding;              // Manual padding to fill the 4-component register
+    float    mipLevel;
 };
 
 Copy::Copy()
@@ -75,7 +75,7 @@ HRESULT Copy::Initialize(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext
 
 HRESULT Copy::Render(ID3D11DeviceContext* context, TextureView target, UINT targetOffsetX, UINT targetOffsetY, UINT targetWidth, UINT targetHeight,
     TextureView source, UINT sourceOffsetX, UINT sourceOffsetY, UINT sourceWidth, UINT sourceHeight,
-    Flip flip, float blend, TextureView previous)
+    Flip flip, float blend, TextureView previous, float mipLevel)
 {
     HRESULT hr = S_OK;
 
@@ -107,6 +107,7 @@ HRESULT Copy::Render(ID3D11DeviceContext* context, TextureView target, UINT targ
     copyParams.dstOffset = { static_cast<float>(targetOffsetX), static_cast<float>(targetOffsetY) };
     copyParams.dstSize = { static_cast<float>(targetWidth), static_cast<float>(targetHeight) };
     copyParams.blend = std::clamp(blend, 0.0f, 1.0f);
+    copyParams.mipLevel = mipLevel;
 
     context->UpdateSubresource(m_params.Get(), 0, nullptr, &copyParams, sizeof(COPY_PARAMETERS), 0);
     context->CSSetConstantBuffers(0, 1, m_params.GetAddressOf());
@@ -131,7 +132,7 @@ HRESULT Copy::Render(ID3D11DeviceContext* context, TextureView target, UINT targ
 }
 
 HRESULT Copy::Render(ID3D11DeviceContext* context, TextureView target, TextureView source, Flip flip,
-    float blend, TextureView previous)
+    float blend, TextureView previous, float mipLevel)
 {
     D3D11_TEXTURE2D_DESC source_desc = {};
     source.GetTexture()->GetDesc(&source_desc);
@@ -141,5 +142,5 @@ HRESULT Copy::Render(ID3D11DeviceContext* context, TextureView target, TextureVi
 
     return Render(context, target, 0, 0, target_desc.Width, target_desc.Height,
         source, 0, 0, source_desc.Width, source_desc.Height,
-        flip, blend, previous);
+        flip, blend, previous, mipLevel);
 }

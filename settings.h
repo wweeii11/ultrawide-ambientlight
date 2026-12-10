@@ -34,8 +34,31 @@
 #define DEFAULT_MIPMAP_LEVELS          5
 #define DEFAULT_DISPLAY                0
 #define DEFAULT_AUTO_DETECTION_INNER false
+#define DEFAULT_AUTO_DETECTION_JITTER_TOLERANCE 4
+#define DEFAULT_AUTO_DETECTION_CONFIRM_COUNT 2
 #define DEFAULT_HDR_SUPPORT          true
 #define DEFAULT_AUTO_DETECTION_ZOOM  false
+#define DEFAULT_DITHERING            true
+#define DEFAULT_DITHER_STRENGTH      4.0f
+
+#define DEFAULT_CONTACT_BLUR_FALLOFF     1.5f
+#define DEFAULT_CONTACT_BLUR_CLEAR_ZONE  0.25f
+#define DEFAULT_CONTACT_BLUR_MAX_BLUR    1.0f
+
+#define DEFAULT_LED_ZONE_COUNT           10
+#define DEFAULT_LED_SPREAD               1.65f
+#define DEFAULT_LED_FALLOFF              1.40f
+#define DEFAULT_LED_SATURATION           1.35f
+#define DEFAULT_LED_SAMPLE_DEPTH         0.12f
+
+enum class EffectType : int
+{
+    Blur = 0,
+    ContactBlur = 1,
+    VirtualLed = 2,
+};
+
+#define DEFAULT_EFFECT_TYPE         EffectType::Blur
 
 struct ResolutionSettings
 {
@@ -65,6 +88,16 @@ struct AppSettings
 {
     bool loaded = false;
     int display = DEFAULT_DISPLAY;
+    EffectType effectType = DEFAULT_EFFECT_TYPE;
+    float contactBlurFalloff = DEFAULT_CONTACT_BLUR_FALLOFF;
+    float contactBlurClearZone = DEFAULT_CONTACT_BLUR_CLEAR_ZONE;
+    float contactBlurMaxBlur = DEFAULT_CONTACT_BLUR_MAX_BLUR;
+
+    UINT ledZoneCount = DEFAULT_LED_ZONE_COUNT;
+    float ledSpread = DEFAULT_LED_SPREAD;
+    float ledFalloff = DEFAULT_LED_FALLOFF;
+    float ledSaturation = DEFAULT_LED_SATURATION;
+    float ledSampleDepth = DEFAULT_LED_SAMPLE_DEPTH;
     UINT gameWidth = 0;
     UINT gameHeight = 0;
     UINT mipmapLevels = DEFAULT_MIPMAP_LEVELS;
@@ -92,7 +125,11 @@ struct AppSettings
     UINT autoDetectionReservedHeight = DEFAULT_AUTO_DETECTION_RESERVED_HEIGHT;
     bool autoDetectionInner = DEFAULT_AUTO_DETECTION_INNER;
     bool autoDetectionZoom = DEFAULT_AUTO_DETECTION_ZOOM;
+    UINT autoDetectionJitterTolerance = DEFAULT_AUTO_DETECTION_JITTER_TOLERANCE;
+    UINT autoDetectionConfirmCount = DEFAULT_AUTO_DETECTION_CONFIRM_COUNT;
     bool hdrSupport = DEFAULT_HDR_SUPPORT;
+    bool dithering = DEFAULT_DITHERING;
+    float ditherStrength = DEFAULT_DITHER_STRENGTH;
     bool showInTaskbar = DEFAULT_SHOW_IN_TASKBAR;
     bool popupConfigOnFocus = true;
     float uiScale = DEFAULT_UI_SCALE;

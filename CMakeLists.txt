@@ -1,4 +1,4 @@
-﻿# CMakeList.txt : CMake project for ambientlight, include source and define
+# CMakeList.txt : CMake project for ambientlight, include source and define
 # project specific logic here.
 #
 cmake_minimum_required (VERSION 3.10)
@@ -56,6 +56,8 @@ compile_shader_entry("shaders/vignette.hlsl" "main" "main" "")
 compile_shader_entry("shaders/vignette.hlsl" "main" "mainUNorm" "USE_UNORM")
 compile_shader_entry("shaders/mask.hlsl" "main" "main" "")
 compile_shader_entry("shaders/mask.hlsl" "main" "mainUNorm" "USE_UNORM")
+compile_shader_entry("shaders/contact_blur.hlsl" "main" "main" "")
+compile_shader_entry("shaders/led.hlsl" "main" "main" "")
 
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/shaders)
 
@@ -68,6 +70,9 @@ set(SRC
 	ui.cpp
 	shaders/copy.cpp
 	shaders/blur.cpp
+	shaders/blur_effect.cpp
+	shaders/contact_blur_effect.cpp
+	shaders/led_effect.cpp
 	shaders/vignette.cpp
 	shaders/fullscreenquad.cpp
 	shaders/detect.cpp
