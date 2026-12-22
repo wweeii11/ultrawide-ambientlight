@@ -5,6 +5,7 @@
 #include <filesystem>
 
 #include "windows.h"
+#include "hotkey.h"
 
 #define DEFAULT_BLUR_SAMPLES        5
 #define DEFAULT_BLUR_PASSES		    3
@@ -133,6 +134,9 @@ struct AppSettings
     bool showInTaskbar = DEFAULT_SHOW_IN_TASKBAR;
     bool popupConfigOnFocus = true;
     float uiScale = DEFAULT_UI_SCALE;
+
+    bool effectsEnabled = true;
+    HotkeyArray hotkeys{};
 };
 
 

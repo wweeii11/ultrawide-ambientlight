@@ -133,5 +133,7 @@ private:
     bool m_showConfigWindow;
     bool m_clearConfigWindow;
 
+    HotkeyManager m_hotkeyManager;
+
     std::string GetDebugString();
 };

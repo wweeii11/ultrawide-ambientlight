@@ -23,6 +23,10 @@ using namespace Microsoft::WRL;
 // wparam: 0 - hide, 1 - show
 #define WM_TOGGLE_CONFIG_WINDOW (WM_USER + 2)
 #define WM_WINDOW_ACTIVATED     (WM_USER + 3)
+#define WM_HOTKEYS_CHANGED      (WM_USER + 4)
+// lParam: vk (0 = cancelled/resume only)
+// wParam: MAKEWPARAM(actionIndex, modifiers)
+#define WM_HOTKEY_RECORD_RESULT (WM_USER + 5)
 
 #define RETURN_IF_FAILED(hr) if (FAILED(hr)) return hr;
 

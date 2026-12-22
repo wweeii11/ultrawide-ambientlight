@@ -65,6 +65,7 @@ set(SRC
 	app.cpp
 	ambientlight.cpp
 	capture.cpp
+	hotkey.cpp
 	present.cpp
 	settings.cpp
 	ui.cpp

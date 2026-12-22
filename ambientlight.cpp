@@ -63,6 +63,7 @@ AmbientLight::~AmbientLight()
 {
     SetHighResTimer(false);
     ShutdownUI();
+    m_hotkeyManager.UnregisterAll(m_hwnd);
 }
 
 LRESULT AmbientLight::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -87,10 +88,130 @@ LRESULT AmbientLight::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     }
+    case WM_HOTKEY:
+    {
+        HotkeyAction action;
+        if (HotkeyManager::IdToAction(static_cast<int>(wParam), action))
+        {
+            switch (action)
+            {
+            case HotkeyAction::ToggleEffects:
+                m_settings.effectsEnabled = !m_settings.effectsEnabled;
+                break;
+            case HotkeyAction::ShowUI:
+            {
+                bool show = !m_showConfigWindow;
+                ShowConfigWindow(show);
+                if (show)
+                {
+                    ShowWindow(hwnd, SW_SHOWNORMAL);
+                    SetForegroundWindow(hwnd);
+                }
+                break;
+            }
+            case HotkeyAction::CycleEffect:
+            {
+                int next = (static_cast<int>(m_settings.effectType) + 1) % 3;
+                m_settings.effectType = static_cast<EffectType>(next);
+                EnsureEffect();
+                if (m_activeEffect)
+                    m_activeEffect->UpdateSettings(m_settings);
+                m_forceFullPresentFrames = 2;
+                SaveSettings(m_settings);
+                break;
+            }
+            case HotkeyAction::ToggleAutoDetection:
+            {
+                m_settings.useAutoDetection = !m_settings.useAutoDetection;
+                m_pendingBlackBars.clear();
+                m_pendingBarCount = 0;
+                ValidateSettings();
+                m_forceFullPresentFrames = 2;
+                SaveSettings(m_settings);
+                break;
+            }
+            case HotkeyAction::CycleResolutionPreset:
+            {
+                const auto& presets = m_settings.resolutions.available;
+                if (!presets.empty())
+                {
+                    size_t nextIdx = 0;
+                    for (size_t i = 0; i < presets.size(); ++i)
+                    {
+                        if (presets[i].name == m_settings.resolutions.current)
+                        {
+                            nextIdx = (i + 1) % presets.size();
+                            break;
+                        }
+                    }
+                    m_settings.resolutions.current = presets[nextIdx].name;
+                    m_settings.gameWidth = presets[nextIdx].width;
+                    m_settings.gameHeight = presets[nextIdx].height;
+                    m_settings.useAutoDetection = false;
+                    ValidateSettings();
+                    m_forceFullPresentFrames = 2;
+                    SaveSettings(m_settings);
+                }
+                break;
+            }
+            case HotkeyAction::ToggleAutoDetectionZoom:
+            {
+                m_settings.autoDetectionZoom = !m_settings.autoDetectionZoom;
+                if (m_settings.autoDetectionZoom)
+                {
+                    m_settings.useAutoDetection = true;
+                    m_settings.autoDetectionInner = true;
+                }
+                m_forceFullPresentFrames = 2;
+                SaveSettings(m_settings);
+                break;
+            }
+            case HotkeyAction::CycleDisplay:
+            {
+                RefreshDisplays();
+                auto displays = GetAvailableDisplays();
+                if (displays.size() > 1)
+                {
+                    m_settings.display = (m_settings.display + 1) % static_cast<int>(displays.size());
+                    SaveSettings(m_settings);
+                    PostMessage(hwnd, WM_DISPLAYCHANGE, 0, 0);
+                }
+                break;
+            }
+            default:
+                break;
+            }
+            return 1;
+        }
+        break;
+    }
+    case WM_HOTKEYS_CHANGED:
+    {
+        if (!m_hotkeyManager.IsSuspended())
+            m_hotkeyManager.SyncHotkeys(hwnd, m_settings.hotkeys);
+        return 0;
+    }
+    case WM_HOTKEY_RECORD_RESULT:
+    {
+        UINT vk = static_cast<UINT>(lParam);
+        if (vk != 0)
+        {
+            size_t actionIdx = static_cast<size_t>(LOWORD(wParam));
+            UINT modifiers = static_cast<UINT>(HIWORD(wParam));
+            if (actionIdx < static_cast<size_t>(HotkeyAction::Count))
+            {
+                m_settings.hotkeys[actionIdx] = { modifiers, vk };
+                SaveSettings(m_settings);
+            }
+        }
+        m_hotkeyManager.Resume(hwnd, m_settings.hotkeys);
+        return 0;
+    }
     case WM_DESTROY:
     {
         SetHighResTimer(false);
         ShutdownUI();
+        m_hotkeyManager.UnregisterAll(hwnd);
         return 0;
     }
     }
@@ -144,6 +265,8 @@ void AmbientLight::UpdateSettings()
             colorSpace);
 
         InitUI(m_hwnd, m_device.Get(), m_deferred.Get(), m_settings);
+        if (!m_hotkeyManager.IsSuspended())
+            m_hotkeyManager.SyncHotkeys(m_hwnd, m_settings.hotkeys);
         m_forceFullPresentFrames = 2;
     }
 }
@@ -516,6 +639,8 @@ void AmbientLight::Render()
 
 bool AmbientLight::ShouldRenderEffect()
 {
+    if (!m_settings.effectsEnabled)
+        return false;
     return m_gameWidth < m_windowWidth || m_gameHeight < m_windowHeight;
 }
 
@@ -778,7 +903,7 @@ void AmbientLight::RenderConfig()
     if (!m_showConfigWindow)
         return;
 
-    bool open = RenderUI(m_hwnd, m_settings, m_gameWidth, m_gameHeight, m_resetUiPosition, GetDebugString());
+    bool open = RenderUI(m_hwnd, m_settings, m_hotkeyManager, m_gameWidth, m_gameHeight, m_resetUiPosition, GetDebugString());
     ShowConfigWindow(open);
 
     m_resetUiPosition = false;
@@ -963,7 +1088,7 @@ void AmbientLight::Present()
 
 void AmbientLight::Detect()
 {
-    if (m_settings.useAutoDetection)
+    if (m_settings.effectsEnabled && m_settings.useAutoDetection)
     {
         if (m_detectionTimer.HasElapsed(m_settings.autoDetectionTime))
         {
@@ -1065,7 +1190,7 @@ void AmbientLight::Wait()
         QueryPerformanceCounter((LARGE_INTEGER*)&now);
         m_lastPresentTime = now;
     }
-    else if (m_settings.useAutoDetection)
+    else if (m_settings.effectsEnabled && m_settings.useAutoDetection)
     {
         SetHighResTimer(false);
         // if we didn't render, wait up to 1 second until next detection, waking immediately on window messages
@@ -1075,6 +1200,11 @@ void AmbientLight::Wait()
 			ULONGLONG remaining = (ULONGLONG)m_settings.autoDetectionTime - timeSinceLastDetect;
 			MsgWaitForMultipleObjects(0, nullptr, FALSE, min(1000, (DWORD)remaining), QS_ALLINPUT);
 		}
+    }
+    else
+    {
+        SetHighResTimer(false);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
     }
 }
 

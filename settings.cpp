@@ -312,12 +312,21 @@ bool ReadSettings(AppSettings& settings)
     settings.autoDetectionReservedWidth = autoDetectionReservedWidth;
     settings.autoDetectionReservedHeight = autoDetectionReservedHeight;
     settings.autoDetectionInner = autoDetectionInner;
+    settings.autoDetectionZoom = autoDetectionZoom;
     settings.autoDetectionJitterTolerance = autoDetectionJitterTolerance;
     settings.autoDetectionConfirmCount = autoDetectionConfirmCount;
     settings.uiScale = uiScale;
     settings.hdrSupport = hdrSupport;
     settings.dithering = dithering;
     settings.ditherStrength = ditherStrength;
+
+    for (size_t i = 0; i < static_cast<size_t>(HotkeyAction::Count); ++i)
+    {
+        HotkeyAction action = static_cast<HotkeyAction>(i);
+        std::string hotkeyStr;
+        inipp::get_value(ini.sections["Hotkeys"], GetHotkeyActionKey(action), hotkeyStr);
+        settings.hotkeys[i] = StringToHotkey(hotkeyStr);
+    }
 
     std::string currentRes = "";
     inipp::get_value(ini.sections["Game"], "Resolution", currentRes);
@@ -329,7 +338,7 @@ bool ReadSettings(AppSettings& settings)
     {
         std::string name = sec.first;
 
-        if (name == "Game" or name == "UI")
+        if (name == "Game" or name == "UI" or name == "Hotkeys")
             continue;
 
         int res_width = 0;
@@ -439,6 +448,12 @@ void SaveSettings(AppSettings& settings)
     ini.sections["UI"]["ShowInTaskbar"] = settings.showInTaskbar ? "true" : "false";
     ini.sections["UI"]["PopupConfigOnFocus"] = settings.popupConfigOnFocus ? "true" : "false";
     ini.sections["UI"]["UIScale"] = std::to_string(settings.uiScale);
+
+    for (size_t i = 0; i < static_cast<size_t>(HotkeyAction::Count); ++i)
+    {
+        HotkeyAction action = static_cast<HotkeyAction>(i);
+        ini.sections["Hotkeys"][GetHotkeyActionKey(action)] = HotkeyToString(settings.hotkeys[i]);
+    }
     
 
 
