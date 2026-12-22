@@ -16,18 +16,49 @@ static std::string g_recordWarning;
 static ID3D11Device* g_uiDevice = nullptr;
 static ID3D11DeviceContext* g_uiDeviceContext = nullptr;
 static float g_uiScale = 0.0f;
+static bool g_suppressDeactivate = false;
 
-// Helper to display a little (?) mark which shows a tooltip when hovered.
-// In your own code you may want to display an actual icon if you are using a merged icon fonts (see docs/FONTS.md)
-static void HelpMarker(const char* desc)
+static void ShowTooltip(const char* desc)
 {
-    ImGui::TextDisabled("(?)");
-    if (ImGui::BeginItemTooltip())
+    if (ImGui::BeginTooltip())
     {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
         ImGui::TextUnformatted(desc);
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
+    }
+}
+
+// Standalone (?) marker for general tips not attached to a specific control.
+static void HelpMarker(const char* desc, const char* label = "(?)")
+{
+    ImGui::TextDisabled("%s", label);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
+    {
+        ShowTooltip(desc);
+    }
+}
+
+// Inline (?) marker attached to the preceding control; hovering either the control or (?) shows the tooltip.
+static void ItemHelp(const char* desc)
+{
+    const ImGuiHoveredFlags flags = ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip;
+    bool hovered = ImGui::IsItemHovered(flags);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    hovered = hovered || ImGui::IsItemHovered(flags);
+    if (hovered)
+    {
+        ShowTooltip(desc);
+    }
+}
+
+// Hover-only wrapped tooltip for compact surfaces (e.g. table cells).
+static void ItemTooltip(const char* desc)
+{
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
+    {
+        ShowTooltip(desc);
     }
 }
 
@@ -56,6 +87,9 @@ LRESULT UiWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, bool ui
         // hide config window when lost focus
         if (LOWORD(wParam) == WA_INACTIVE)
         {
+            if (g_suppressDeactivate)
+                break;
+
             if (g_recordingAction.has_value())
             {
                 g_recordingAction.reset();
@@ -266,11 +300,11 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
     const auto& showUiHotkey = settings.hotkeys[static_cast<size_t>(HotkeyAction::ShowUI)];
     if (showUiHotkey.IsValid())
     {
-        ImGui::Text("Press Esc, %s, or the system tray icon to show or hide this window", HotkeyToString(showUiHotkey).c_str());
+        ImGui::Text("Press Esc, %s, or the system tray icon to show or hide this window.", HotkeyToString(showUiHotkey).c_str());
     }
     else
     {
-        ImGui::Text("Press Esc or the system tray icon to show or hide the configuration window");
+        ImGui::Text("Press Esc or the system tray icon to show or hide this window.");
     }
 
     // Effects enable/disable status bar
@@ -326,10 +360,7 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                 SaveSettings(settings);
                 PostMessage(hwnd, WM_DISPLAYCHANGE, 0, 0);
             }
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            {
-                ImGui::SetTooltip("Process in HDR format when possible.");
-            }
+            ItemHelp("Process in HDR format when possible.");
 
             if (ImGui::CollapsingHeader("Detection", ImGuiTreeNodeFlags_DefaultOpen))
             {
@@ -345,13 +376,10 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     {
                         SaveSettings(settings);
                     }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    {
-                        ImGui::SetTooltip(
-                            "Preserve bright highlights that appear inside detected black-bar regions.\n"
-                            "Enable this when you want small bright UI elements or overlays on letterboxed video\n"
-                            "to remain visible instead of being masked out by the black-bar detection.");
-                    }
+                    ItemHelp(
+                        "Preserve bright highlights that appear inside detected black-bar regions. "
+                        "Enable this when you want small bright UI elements or overlays on letterboxed video "
+                        "to remain visible instead of being masked out by the black-bar detection.");
 
                     int brightnessPercent = (int)(settings.autoDetectionBrightnessThreshold * 100);
                     if (ImGui::DragInt("Detection Brightness", &brightnessPercent, 0.1f, 1, 100, "%d%%"))
@@ -359,54 +387,42 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                         settings.autoDetectionBrightnessThreshold = float(brightnessPercent) / 100.0f;
                         SaveSettings(settings);
                     }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    {
-                        ImGui::SetTooltip(
-                            "Brightness threshold used to classify pixels as \"black\" for detection.\n"
-                            "Pixels darker than this value are considered part of black bars.\n"
-                            "Lower values make the detector more permissive (more pixels counted as black).\n"
-                            "Higher values make it stricter. Range: 1%% (dark) to 100%% (bright).");
-                    }
+                    ItemHelp(
+                        "Brightness threshold used to classify pixels as \"black\" for detection. "
+                        "Pixels darker than this value are considered part of black bars.\n"
+                        "Lower values make the detector stricter (only very dark pixels count as black); "
+                        "higher values make it more permissive. Range: 1% (dark) to 100% (bright).");
 
                     int blackRatioPercent = (int)(settings.autoDetectionBlackRatio * 100);
-                    if (ImGui::DragInt("Detection Ratio ", &blackRatioPercent, 0.1f, 1, 100, "%d%%%"))
+                    if (ImGui::DragInt("Detection Ratio", &blackRatioPercent, 0.1f, 1, 100, "%d%%"))
                     {
                         settings.autoDetectionBlackRatio = float(blackRatioPercent) / 100.0f;
                         SaveSettings(settings);
                     }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    {
-                        ImGui::SetTooltip(
-                            "Proportion of an analyzed area that must be below the brightness threshold to\n"
-                            "classify that area as a black bar.\n"
-                            "Increase this to avoid false positives (requires more of the area to be dark),\n"
-                            "or decrease to detect thinner/partial bars.");
-                    }
+                    ItemHelp(
+                        "Proportion of an analyzed area that must be below the brightness threshold to "
+                        "classify that area as a black bar.\n"
+                        "Increase this to avoid false positives (requires more of the area to be dark), "
+                        "or decrease to detect thinner/partial bars.");
                     if (ImGui::DragInt("Detection Interval", (int*)&settings.autoDetectionTime, 0.1f, 1, 3000, "%d ms"))
                     {
                         SaveSettings(settings);
                     }
+                    ItemHelp("How often auto-detection scans the screen for black-bar changes. Lower values react faster; higher values reduce overhead.");
 
                     if (ImGui::Checkbox("Symmetric", &settings.autoDetectionSymmetricBars))
                     {
                         SaveSettings(settings);
                     }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    {
-                        ImGui::SetTooltip(
-                            "Force detected black bars to be symmetric and align to the smaller side.");
-                    }
+                    ItemHelp("Force detected black bars to be symmetric and align to the smaller side.");
 
                     if (ImGui::Checkbox("Reserved Area", &settings.autoDetectionReservedArea))
                     {
                         SaveSettings(settings);
                     }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    {
-                        ImGui::SetTooltip(
-                            "Exclude a centered rectangular region from black-bar detection.\n"
-                            "You can define it using pixel width/height (1920, 1080) or aspect ratio (e.g. 16, 9)");
-                    }
+                    ItemHelp(
+                        "Exclude a centered rectangular region from black-bar detection.\n"
+                        "You can define it using pixel width/height (1920, 1080) or aspect ratio (e.g. 16, 9).");
                     if (settings.autoDetectionReservedArea)
                     {
                         int reservedSize[2] = { (int)settings.autoDetectionReservedWidth, (int)settings.autoDetectionReservedHeight };
@@ -422,21 +438,16 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     {
                         SaveSettings(settings);
                     }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    {
-                        ImGui::SetTooltip("Perform detection for additional black bars. (experimental)");
-                    }
+                    ItemHelp("Perform detection for additional black bars. (experimental)");
                     if (settings.autoDetectionInner)
                     {
                         if (ImGui::Checkbox("Scale to fit screen", &settings.autoDetectionZoom))
                         {
                             SaveSettings(settings);
                         }
-                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                        {
-                            ImGui::SetTooltip("Scale the inner area to fit the screen. (experimental)\n"
-                                              "Recommended for video only, not for gaming. Mouse input will not be accurate.");
-                        }
+                        ItemHelp(
+                            "Scale the inner area to fit the screen. (experimental)\n"
+                            "Recommended for video only, not for gaming. Mouse input will not be accurate.");
                     }
                 }
                 else
@@ -459,6 +470,7 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     int res_input[2] = { (int)settings.gameWidth, (int)settings.gameHeight };
                     if (ImGui::InputInt2("", res_input, ImGuiInputTextFlags_CharsDecimal))
                         updateResolution = true;
+                    ItemHelp("Content size for the selected preset. Enter pixel dimensions (e.g. 1920, 1080) or an aspect ratio (e.g. 16, 9).");
 
                     if (updateResolution)
                     {
@@ -491,11 +503,6 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     "Effects are currently disabled. Re-enable above or via hotkey.");
             }
 
-            ImGui::SameLine(0.0f, settings.effectsEnabled ? 0.0f : 8.0f); HelpMarker(
-                "Click and drag to edit a value.\n"
-                "Hold Shift/Alt for faster/slower edits.\n"
-                "Double-click or Ctrl+click to enter a value.");
-
             const char* effectNames[] = {
                 "Blur",
                 "Reflective Surface",
@@ -518,16 +525,19 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                 {
                     SaveSettings(settings);
                 }
+                ItemHelp("Number of blur passes applied. Higher values produce a smoother glow at higher GPU cost.");
 
                 if (ImGui::DragInt("Samples", (int*)&settings.blurSamples, 0.1f, 1, 63))
                 {
                     SaveSettings(settings);
                 }
+                ItemHelp("Kernel sample count per blur pass. Larger values widen each pass.");
 
                 if (ImGui::DragInt("Downsampling Levels", (int*)&settings.mipmapLevels, 0.1f, 0, 12))
                 {
                     SaveSettings(settings);
                 }
+                ItemHelp("Number of mipmap levels to downsample before blurring. Higher values give a softer, wider glow and reduce GPU usage.");
             }
             else if (settings.effectType == EffectType::ContactBlur)
             {
@@ -538,29 +548,21 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     settings.contactBlurClearZone = (float)clearPercent / 100.0f;
                     SaveSettings(settings);
                 }
-                if (ImGui::IsItemHovered())
-                {
-                    ImGui::SetTooltip("Percentage of the black bar width next to the game with crystal-clear mirror reflections.");
-                }
+                ItemHelp("Percentage of the black bar width next to the game with crystal-clear mirror reflections.");
 
                 if (ImGui::DragFloat("Diffusion Strength", &settings.contactBlurMaxBlur, 0.05f, 0.1f, 3.0f, "%.2f"))
                 {
                     SaveSettings(settings);
                 }
-                if (ImGui::IsItemHovered())
-                {
-                    ImGui::SetTooltip("Frosted glass diffusion intensity at the outer display bezel.");
-                }
+                ItemHelp("Frosted glass diffusion intensity at the outer display bezel.");
 
                 if (ImGui::DragFloat("Diffusion Falloff", &settings.contactBlurFalloff, 0.05f, 0.2f, 4.0f, "%.2f"))
                 {
                     SaveSettings(settings);
                 }
-                if (ImGui::IsItemHovered())
-                {
-                    ImGui::SetTooltip("Curve controlling how quickly reflections transition from clear to frosted glass.\n"
-                                      "1.0 = linear spread, 2.0 = sharp transition towards the outer edge.");
-                }
+                ItemHelp(
+                    "Curve controlling how quickly reflections transition from clear to frosted glass.\n"
+                    "1.0 = linear spread, 2.0 = sharp transition towards the outer edge.");
             }
             else if (settings.effectType == EffectType::VirtualLed)
             {
@@ -571,14 +573,19 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     settings.ledZoneCount = (UINT)zones;
                     SaveSettings(settings);
                 }
+                ItemHelp("Number of virtual LED segments along each content edge.");
                 if (ImGui::DragFloat("Cone Spread", &settings.ledSpread, 0.05f, 0.25f, 3.0f, "%.2f"))
                     SaveSettings(settings);
+                ItemHelp("How widely each LED's light cone spreads and blends with neighboring zones.");
                 if (ImGui::DragFloat("Distance Falloff", &settings.ledFalloff, 0.05f, 0.0f, 4.0f, "%.2f"))
                     SaveSettings(settings);
+                ItemHelp("How quickly LED brightness fades toward the outer display bezel.");
                 if (ImGui::DragFloat("Saturation", &settings.ledSaturation, 0.05f, 0.5f, 2.5f, "%.2f"))
                     SaveSettings(settings);
+                ItemHelp("Color vibrancy multiplier for the LED glow (1.0 = original color).");
                 if (ImGui::DragFloat("Sample Depth", &settings.ledSampleDepth, 0.01f, 0.01f, 0.45f, "%.2f"))
                     SaveSettings(settings);
+                ItemHelp("How far inward from the content edge colors are sampled. Lower values hug the border; higher values average deeper into the scene.");
             }
             ImGui::PopID();
 
@@ -606,27 +613,27 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
             ImGui::PopID();
 
             ImGui::SeparatorText("Misc");
-            if (ImGui::DragInt("Frame rate", (int*)&settings.frameRate, 0.1f, 10, 500))
+            if (ImGui::DragInt("Frame Rate", (int*)&settings.frameRate, 0.1f, 10, 500))
             {
                 SaveSettings(settings);
             }
+            ItemHelp("Target update rate for the ambient effect. Lower values reduce GPU usage.");
 
             if (ImGui::DragInt("Transition", &settings.transitionTimeMs, 1.0f, 0, 5000, "%d ms"))
             {
                 settings.transitionTimeMs = std::clamp(settings.transitionTimeMs, 0, 5000);
                 SaveSettings(settings);
             }
-            ImGui::SameLine(); HelpMarker("Temporal color smoothing. 0 disables it; 300-1000 ms is a useful range.");
+            ItemHelp("Temporal color smoothing. 0 disables it; 300-1000 ms is a useful range.");
 
             if (ImGui::Checkbox("Dithering", &settings.dithering))
                 SaveSettings(settings);
-            ImGui::SameLine(); HelpMarker("Apply triangular-PDF dithering on final output to reduce gradient banding.");
+            ItemHelp("Apply triangular-PDF dithering on final output to reduce gradient banding.");
             if (settings.dithering)
             {
                 if (ImGui::DragFloat("Dither Strength", &settings.ditherStrength, 0.1f, 0.5f, 16.0f, "%.1fx"))
                     SaveSettings(settings);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Multiplier in LSBs (1.0x = standard 1 LSB). Higher values further mask dark banding with subtle grain.");
+                ItemHelp("Multiplier in LSBs (1.0x = standard 1 LSB). Higher values further mask dark banding with subtle grain.");
             }
 
             if (settings.effectType == EffectType::Blur)
@@ -636,18 +643,21 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     settings.zoom = std::clamp(settings.zoom, 0u, 16u);
                     SaveSettings(settings);
                 }
+                ItemHelp("Trims pixels inward from the content edge before blurring to avoid dark borders or HUD elements bleeding into the glow.");
             }
 
             if (settings.effectType == EffectType::Blur || settings.effectType == EffectType::ContactBlur)
             {
                 if (ImGui::DragFloat("Stretch", &settings.stretchFactor, 0.01f, 0.1f, 5.0f))
                     SaveSettings(settings);
+                ItemHelp("Controls how much of the content edge is sampled and stretched across the black bars. Higher values stretch a narrower edge strip.");
             }
 
             if (settings.effectType == EffectType::Blur)
             {
                 if (ImGui::Checkbox("Mirrored", &settings.mirrored))
                     SaveSettings(settings);
+                ItemHelp("Mirrors the content edge into the black bars for a seamless boundary.");
             }
 
             ImGui::EndTabItem();
@@ -659,12 +669,15 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
             {
                 SaveSettings(settings);
             }
-            if (ImGui::Checkbox("Auto open settings", &settings.popupConfigOnFocus))
+            ItemHelp("Show or hide this app in the Windows taskbar and Alt+Tab. When hidden, use the system tray icon or a hotkey to open settings.");
+            if (settings.showInTaskbar)
             {
-                SaveSettings(settings);
+                if (ImGui::Checkbox("Auto open settings", &settings.popupConfigOnFocus))
+                {
+                    SaveSettings(settings);
+                }
+                ItemHelp("Automatically open the settings window when the application is focused.");
             }
-            ImGui::SameLine(); HelpMarker("Automatically open the settings window\n"
-                "when the application is focused.");
             if (ImGui::DragFloat("UI Scale", &settings.uiScale, 0.1f, 0.5f, 3.0f))
             {
                 SaveSettings(settings);
@@ -700,10 +713,7 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
                     ImGui::TableSetColumnIndex(0);
                     ImGui::AlignTextToFramePadding();
                     ImGui::TextUnformatted(GetHotkeyActionName(action));
-                    if (ImGui::IsItemHovered())
-                    {
-                        ImGui::SetTooltip("%s", GetHotkeyActionDescription(action));
-                    }
+                    ItemTooltip(GetHotkeyActionDescription(action));
 
                     // Hotkey capture button
                     ImGui::TableSetColumnIndex(1);
@@ -826,6 +836,17 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
     ImGui::SameLine();
     ImGui::TextDisabled("%.1f FPS (%.2f ms/frame)", io.Framerate, 1000.0f / io.Framerate);
 
+    const char* tipsLabel = "Edit tips (?)";
+    float tipsWidth = ImGui::CalcTextSize(tipsLabel).x;
+    float afterFpsX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
+    float rightAlignedX = ImGui::GetWindowContentRegionMax().x - tipsWidth;
+    ImGui::SameLine(max(afterFpsX, rightAlignedX));
+    HelpMarker(
+        "Click and drag a slider or number to edit.\n"
+        "Hold Shift/Alt for faster/slower edits.\n"
+        "Double-click or Ctrl+click to type a value.",
+        tipsLabel);
+
     ImGui::End();
 
     if (!open && g_recordingAction.has_value())
@@ -842,7 +863,8 @@ bool RenderUI(HWND hwnd, AppSettings& settings, HotkeyManager& hotkeyManager, UI
 
 void UpdateWindowFlags(HWND hwnd, AppSettings& settings)
 {
-    LONG exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+    LONG_PTR oldExStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+    LONG_PTR exStyle = oldExStyle;
     if (settings.showInTaskbar)
     {
         exStyle |= WS_EX_APPWINDOW;
@@ -863,5 +885,29 @@ void UpdateWindowFlags(HWND hwnd, AppSettings& settings)
         exStyle &= ~WS_EX_NOACTIVATE;
     }
 
-    SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
+    if (exStyle == oldExStyle)
+        return;
+
+    const LONG_PTR taskbarMask = WS_EX_APPWINDOW | WS_EX_TOOLWINDOW;
+    const bool taskbarStyleChanged = (exStyle & taskbarMask) != (oldExStyle & taskbarMask);
+    const bool wasVisible = IsWindowVisible(hwnd) != FALSE;
+    const bool wasForeground = (GetForegroundWindow() == hwnd);
+
+    if (taskbarStyleChanged && wasVisible)
+    {
+        g_suppressDeactivate = true;
+        ShowWindow(hwnd, SW_HIDE);
+    }
+
+    SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+
+    if (taskbarStyleChanged && wasVisible)
+    {
+        ShowWindow(hwnd, wasForeground ? SW_SHOW : SW_SHOWNA);
+        if (wasForeground)
+            SetForegroundWindow(hwnd);
+        g_suppressDeactivate = false;
+    }
 }
