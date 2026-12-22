@@ -98,11 +98,15 @@ void PresentWindow::Run()
     MSG msg = {};
     while (msg.message != WM_QUIT)
     {
-        if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
+        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
         {
+            if (msg.message == WM_QUIT)
+                break;
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
+        if (msg.message == WM_QUIT)
+            break;
         if (m_render)
             m_render->Render();
     }

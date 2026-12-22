@@ -125,6 +125,9 @@ private:
     void Present();
     void Detect();
     void Wait();
+    void SetHighResTimer(bool enable);
+
+    bool m_highResTimerActive = false;
 
     void ShowConfigWindow(bool show);
     bool m_showConfigWindow;

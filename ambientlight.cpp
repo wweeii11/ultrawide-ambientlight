@@ -61,6 +61,8 @@ AmbientLight::AmbientLight()
 
 AmbientLight::~AmbientLight()
 {
+    SetHighResTimer(false);
+    ShutdownUI();
 }
 
 LRESULT AmbientLight::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -85,9 +87,15 @@ LRESULT AmbientLight::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     }
+    case WM_DESTROY:
+    {
+        SetHighResTimer(false);
+        ShutdownUI();
+        return 0;
+    }
     }
 
-    return UiWndProc(hwnd, message, wParam, lParam);
+    return UiWndProc(hwnd, message, wParam, lParam, m_showConfigWindow);
 }
 
 RECT AmbientLight::GetPresentRect()
@@ -324,7 +332,6 @@ HRESULT AmbientLight::Initialize(HWND hwnd)
     m_resetUiPosition = true;
 
     QueryPerformanceFrequency((LARGE_INTEGER*)&m_perfFreq);
-    timeBeginPeriod(1);
 
     // create device
     D3D_FEATURE_LEVEL featureLevels[] = { D3D_FEATURE_LEVEL_11_0 };
@@ -1009,11 +1016,25 @@ void AmbientLight::Detect()
     }
 }
 
+void AmbientLight::SetHighResTimer(bool enable)
+{
+    if (enable == m_highResTimerActive)
+        return;
+
+    if (enable)
+        timeBeginPeriod(1);
+    else
+        timeEndPeriod(1);
+
+    m_highResTimerActive = enable;
+}
+
 void AmbientLight::Wait()
 {
     // if we presented a frame, use frame rate setting
     if (m_presented || m_effectRendered)
     {
+        SetHighResTimer(true);
         INT64 now = 0;
         double elapsedMs = 0.0;
         double frameTime = 1000.0 / m_frameRate;
@@ -1046,15 +1067,13 @@ void AmbientLight::Wait()
     }
     else if (m_settings.useAutoDetection)
     {
-        // if we didn't render, we can sleep up to 1 second until next detection
+        SetHighResTimer(false);
+        // if we didn't render, wait up to 1 second until next detection, waking immediately on window messages
 		ULONGLONG timeSinceLastDetect = m_detectionTimer.Elapsed();
 		if (timeSinceLastDetect < (ULONGLONG)m_settings.autoDetectionTime)
 		{
 			ULONGLONG remaining = (ULONGLONG)m_settings.autoDetectionTime - timeSinceLastDetect;
-			Sleep(min(1000, (DWORD)remaining));
-            //char logBuffer[128] = { 0 };
-            //sprintf_s(logBuffer, "Sleeping for %llu ms until next detection...\n", remaining);
-            //OutputDebugStringA(logBuffer);
+			MsgWaitForMultipleObjects(0, nullptr, FALSE, min(1000, (DWORD)remaining), QS_ALLINPUT);
 		}
     }
 }
@@ -1065,6 +1084,9 @@ void AmbientLight::ShowConfigWindow(bool show)
     {
         m_clearConfigWindow = true;
         m_showConfigWindow = show;
+        ResetUIInput(show);
+        if (!show && GetCapture() == m_hwnd)
+            ReleaseCapture();
         DWORD dwExStyle = GetWindowLong(m_hwnd, GWL_EXSTYLE);
 
         dwExStyle = show ? dwExStyle & ~WS_EX_TRANSPARENT : dwExStyle | WS_EX_TRANSPARENT;

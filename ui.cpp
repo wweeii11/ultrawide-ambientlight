@@ -10,6 +10,10 @@
 const std::wstring IMGUI_FILE_NAME = L"ui.ini";
 std::string imguiFilePath = "";
 
+static ID3D11Device* g_uiDevice = nullptr;
+static ID3D11DeviceContext* g_uiDeviceContext = nullptr;
+static float g_uiScale = 0.0f;
+
 // Helper to display a little (?) mark which shows a tooltip when hovered.
 // In your own code you may want to display an actual icon if you are using a merged icon fonts (see docs/FONTS.md)
 static void HelpMarker(const char* desc)
@@ -27,24 +31,13 @@ static void HelpMarker(const char* desc)
 // Forward declare message handler from imgui_impl_win32.cpp
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-LRESULT UiWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+LRESULT UiWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, bool uiVisible)
 {
     if (ImGui::GetCurrentContext() == nullptr)
         return 0;
 
     switch (message)
     {
-    case WM_KEYDOWN:
-    {
-        int pressed = (int)wParam;
-        if (pressed == VK_ESCAPE)
-        {
-            PostMessage(hwnd, WM_TOGGLE_CONFIG_WINDOW, 0, 1);
-            return 0;
-        }
-    }
-    break;
-
     case WM_USER_SHELLICON:
     {
         if (lParam == WM_LBUTTONUP || lParam == WM_RBUTTONUP)
@@ -68,6 +61,29 @@ LRESULT UiWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
         }
     }
     break;
+    }
+
+    if (!uiVisible)
+    {
+        if (message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP)
+        {
+            ImGui_ImplWin32_WndProcHandler(hwnd, message, wParam, lParam);
+        }
+        return 0;
+    }
+
+    switch (message)
+    {
+    case WM_KEYDOWN:
+    {
+        int pressed = (int)wParam;
+        if (pressed == VK_ESCAPE)
+        {
+            PostMessage(hwnd, WM_TOGGLE_CONFIG_WINDOW, 0, 1);
+            return 0;
+        }
+    }
+    break;
 
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
@@ -85,8 +101,46 @@ LRESULT UiWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     return ImGui_ImplWin32_WndProcHandler(hwnd, message, wParam, lParam);
 }
 
+void ShutdownUI()
+{
+    if (ImGui::GetCurrentContext() != nullptr)
+    {
+        ImGui_ImplDX11_Shutdown();
+        ImGui_ImplWin32_Shutdown();
+        ImGui::DestroyContext();
+    }
+    g_uiDevice = nullptr;
+    g_uiDeviceContext = nullptr;
+    g_uiScale = 0.0f;
+}
+
+void ResetUIInput(bool focused)
+{
+    if (ImGui::GetCurrentContext() != nullptr)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+        io.AddFocusEvent(focused);
+    }
+}
+
 void InitUI(HWND hwnd, ID3D11Device* device, ID3D11DeviceContext* device_context, AppSettings& settings)
 {
+    static bool firstInit = true;
+
+    if (ImGui::GetCurrentContext() != nullptr &&
+        g_uiDevice == device &&
+        g_uiDeviceContext == device_context &&
+        g_uiScale == settings.uiScale)
+    {
+        UpdateWindowFlags(hwnd, settings);
+        return;
+    }
+
+    ShutdownUI();
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -111,16 +165,12 @@ void InitUI(HWND hwnd, ID3D11Device* device, ID3D11DeviceContext* device_context
     // Setup Dear ImGui style
     ImGui::StyleColorsDark();
 
-    // Setup Platform/Renderer backends
-    static bool firstInit = true;
-    if (!firstInit)
-    {
-        ImGui_ImplDX11_Shutdown();
-        ImGui_ImplWin32_Shutdown();
-    }
-
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(device, device_context);
+
+    g_uiDevice = device;
+    g_uiDeviceContext = device_context;
+    g_uiScale = settings.uiScale;
 
     // first initialization
     if (firstInit)
@@ -138,9 +188,12 @@ bool RenderUI(HWND hwnd, AppSettings& settings, UINT gameWidth, UINT gameHeight,
     // Start the Dear ImGui frame
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
-    ImGui::NewFrame();
 
     ImGuiIO& io = ImGui::GetIO();
+    if (io.DeltaTime <= 0.0f || io.DeltaTime > 0.1f)
+        io.DeltaTime = 1.0f / 60.0f;
+
+    ImGui::NewFrame();
 
     if (resetPos)
     {
